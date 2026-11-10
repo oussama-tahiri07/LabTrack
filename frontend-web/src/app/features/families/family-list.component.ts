@@ -5,6 +5,7 @@ import { FamilyService } from '../../core/services/family.service';
 import { SubFamilyService } from '../../core/services/sub-family.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { Family, FamilyRequest } from '../../core/models/family.model';
 import { SubFamily, SubFamilyRequest } from '../../core/models/sub-family.model';
 
@@ -446,6 +447,7 @@ export class FamilyListComponent implements OnInit {
     private familyService: FamilyService,
     private subFamilyService: SubFamilyService,
     private toastService: ToastService,
+    private confirmDialogService: ConfirmDialogService,
     public authService: AuthService
   ) {}
 
@@ -555,18 +557,32 @@ export class FamilyListComponent implements OnInit {
       this.toastService.warning('Seul le Super Administrateur a le droit de supprimer des familles.');
       return;
     }
-    if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement la famille "${f.name}" (${f.code}) ? Toutes ses sous-familles vides seront également supprimées.`)) {
-      this.familyService.delete(f.id).subscribe({
-        next: () => {
-          this.toastService.success(`La famille "${f.name}" a été supprimée.`);
-          this.loadFamilies();
-        },
-        error: (err) => {
-          this.toastService.error(err.error?.message || 'Erreur lors de la suppression de la famille.');
-          this.loadFamilies();
-        }
-      });
-    }
+    this.confirmDialogService.confirm({
+      title: 'Supprimer la Famille Thérapeutique',
+      message: 'Êtes-vous certain de vouloir supprimer cette famille du catalogue ?',
+      itemDetails: {
+        name: f.name,
+        code: `Code: ${f.code}`,
+        subtitle: f.description || 'Famille pharmaceutique'
+      },
+      consequence: 'Attention : Toutes les sous-familles vides rattachées à cette famille seront également supprimées.',
+      type: 'danger',
+      confirmText: 'Supprimer la famille',
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.familyService.delete(f.id).subscribe({
+          next: () => {
+            this.toastService.success(`La famille "${f.name}" a été supprimée.`);
+            this.loadFamilies();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors de la suppression de la famille.');
+            this.loadFamilies();
+          }
+        });
+      }
+    });
   }
 
   // --- Sub-Family Management Methods ---
@@ -648,17 +664,31 @@ export class FamilyListComponent implements OnInit {
       this.toastService.warning('Seul le Super Administrateur a le droit de supprimer des sous-familles.');
       return;
     }
-    if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement la sous-famille "${sf.name}" (${sf.code}) ?`)) {
-      this.subFamilyService.delete(sf.id).subscribe({
-        next: () => {
-          this.toastService.success(`La sous-famille "${sf.name}" a été supprimée.`);
-          this.loadAllSubFamilies();
-        },
-        error: (err) => {
-          this.toastService.error(err.error?.message || 'Erreur lors de la suppression de la sous-famille.');
-          this.loadAllSubFamilies();
-        }
-      });
-    }
+    this.confirmDialogService.confirm({
+      title: 'Supprimer la Sous-Famille',
+      message: 'Êtes-vous certain de vouloir supprimer cette sous-famille ?',
+      itemDetails: {
+        name: sf.name,
+        code: `Code: ${sf.code}`,
+        subtitle: sf.description || 'Sous-famille'
+      },
+      consequence: 'Cette action est irréversible. La sous-famille sera retirée de l’arborescence des articles.',
+      type: 'danger',
+      confirmText: 'Supprimer la sous-famille',
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.subFamilyService.delete(sf.id).subscribe({
+          next: () => {
+            this.toastService.success(`La sous-famille "${sf.name}" a été supprimée.`);
+            this.loadAllSubFamilies();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors de la suppression de la sous-famille.');
+            this.loadAllSubFamilies();
+          }
+        });
+      }
+    });
   }
 }

@@ -11,6 +11,7 @@ import { ArticleService } from '../../core/services/article.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { DashboardStats, StockAlert } from '../../core/models/dashboard.model';
 import { Batch } from '../../core/models/batch.model';
 import { Family } from '../../core/models/family.model';
@@ -1085,7 +1086,8 @@ export class DashboardComponent implements OnInit {
     private articleService: ArticleService,
     private approvalService: ApprovalService,
     public authService: AuthService,
-    private toastService: ToastService
+    private toastService: ToastService,
+    private confirmDialogService: ConfirmDialogService
   ) {}
 
   ngOnInit(): void {
@@ -1232,20 +1234,35 @@ export class DashboardComponent implements OnInit {
   }
 
   quickApprove(req: ApprovalRequestResponse): void {
-    if (!confirm(`Confirmer l'approbation de l'opération "${req.title}" ?`)) return;
-    this.actionLoading = true;
-    this.approvalService.approve(req.id, 'Approuvé via Tableau de Bord').subscribe({
-      next: () => {
-        this.actionLoading = false;
-        this.toastService.success(`Demande "${req.title}" approuvée avec succès.`);
-        this.loadPendingApprovals();
-        this.dashboardService.getStats().subscribe({
-          next: (res) => { if (res.success) this.stats = res.data; }
-        });
+    this.confirmDialogService.confirm({
+      title: 'Approuver l\'Opération',
+      message: 'Êtes-vous certain de vouloir approuver cette opération en attente ?',
+      itemDetails: {
+        name: req.title,
+        subtitle: req.description,
+        extra: `Demandeur : ${req.requestedByName}`
       },
-      error: (err) => {
-        this.actionLoading = false;
-        this.toastService.error(err.error?.message || 'Erreur lors de l’approbation.');
+      consequence: 'Cette opération sera immédiatement validée et exécutée dans le système.',
+      type: 'info',
+      confirmText: 'Approuver',
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.actionLoading = true;
+        this.approvalService.approve(req.id, 'Approuvé via Tableau de Bord').subscribe({
+          next: () => {
+            this.actionLoading = false;
+            this.toastService.success(`Demande "${req.title}" approuvée avec succès.`);
+            this.loadPendingApprovals();
+            this.dashboardService.getStats().subscribe({
+              next: (res) => { if (res.success) this.stats = res.data; }
+            });
+          },
+          error: (err) => {
+            this.actionLoading = false;
+            this.toastService.error(err.error?.message || 'Erreur lors de l’approbation.');
+          }
+        });
       }
     });
   }

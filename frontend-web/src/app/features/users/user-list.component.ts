@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { UserService } from '../../core/services/user.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { CreateUserRequest, Role, UpdateUserRequest, UserResponse } from '../../core/models/auth.model';
 
 @Component({
@@ -436,6 +437,7 @@ export class UserListComponent implements OnInit, OnDestroy {
   constructor(
     private userService: UserService,
     private toastService: ToastService,
+    private confirmDialogService: ConfirmDialogService,
     public authService: AuthService
   ) {}
 
@@ -599,18 +601,34 @@ export class UserListComponent implements OnInit, OnDestroy {
     }
 
     const nextStatus = !u.active;
-    const actionText = nextStatus ? 'activer' : 'désactiver';
-    if (confirm(`Êtes-vous sûr de vouloir ${actionText} le compte de ${u.fullName} (${u.username}) ?`)) {
-      this.userService.toggleStatus(u.id, nextStatus).subscribe({
-        next: () => {
-          this.toastService.success(nextStatus ? `Le compte de ${u.fullName} a été activé.` : `Le compte de ${u.fullName} a été désactivé.`);
-          this.loadUsers();
-        },
-        error: (err) => {
-          this.toastService.error(err.error?.message || 'Erreur lors du changement de statut.');
-        }
-      });
-    }
+    const actionText = nextStatus ? 'Activer' : 'Désactiver';
+    this.confirmDialogService.confirm({
+      title: `${actionText} le Compte Utilisateur`,
+      message: `Êtes-vous sûr de vouloir ${actionText.toLowerCase()} le compte de cet utilisateur ?`,
+      itemDetails: {
+        name: u.fullName,
+        code: `@${u.username}`,
+        subtitle: `Rôle: ${u.role} · Email: ${u.email}`
+      },
+      consequence: nextStatus 
+        ? "L'utilisateur pourra à nouveau se connecter et accéder à ses fonctionnalités autorisées."
+        : "L'utilisateur sera immédiatement déconnecté et ne pourra plus accéder à la plateforme.",
+      type: nextStatus ? 'info' : 'warning',
+      confirmText: `${actionText} le compte`,
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.userService.toggleStatus(u.id, nextStatus).subscribe({
+          next: () => {
+            this.toastService.success(nextStatus ? `Le compte de ${u.fullName} a été activé.` : `Le compte de ${u.fullName} a été désactivé.`);
+            this.loadUsers();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors du changement de statut.');
+          }
+        });
+      }
+    });
   }
 
   deleteUser(u: UserResponse): void {
@@ -619,18 +637,32 @@ export class UserListComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (confirm(`Attention : Êtes-vous sûr de vouloir supprimer définitivement le compte de ${u.fullName} (${u.username}) ? Cette action est irréversible.`)) {
-      this.userService.delete(u.id).subscribe({
-        next: () => {
-          this.toastService.success(`Le compte de ${u.fullName} (${u.username}) a été supprimé.`);
-          this.loadUsers();
-        },
-        error: (err) => {
-          this.toastService.error(err.error?.message || 'Erreur lors de la suppression de l\'utilisateur.');
-          this.loadUsers();
-        }
-      });
-    }
+    this.confirmDialogService.confirm({
+      title: "Suppression Définitive de l'Utilisateur",
+      message: "Attention : cette action est irréversible. Êtes-vous certain de vouloir supprimer définitivement ce compte ?",
+      itemDetails: {
+        name: u.fullName,
+        code: `@${u.username}`,
+        subtitle: `Email: ${u.email} · Rôle: ${u.role}`
+      },
+      consequence: "Ce compte utilisateur et son historique d'actions ne pourront plus être restaurés.",
+      type: 'danger',
+      confirmText: "Supprimer définitivement",
+      cancelText: "Annuler"
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.userService.delete(u.id).subscribe({
+          next: () => {
+            this.toastService.success(`Le compte de ${u.fullName} (${u.username}) a été supprimé.`);
+            this.loadUsers();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors de la suppression de l\'utilisateur.');
+            this.loadUsers();
+          }
+        });
+      }
+    });
   }
 
   private getEmptyCreateRequest(): CreateUserRequest {

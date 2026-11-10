@@ -8,6 +8,7 @@ import { UserService } from '../../../core/services/user.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ApprovalService } from '../../../core/services/approval.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import { Article } from '../../../core/models/article.model';
 import { Batch } from '../../../core/models/batch.model';
 import { UserResponse, UserSummary } from '../../../core/models/auth.model';
@@ -400,7 +401,8 @@ export class StockExitFormComponent implements OnInit {
     private userService: UserService,
     public authService: AuthService,
     private approvalService: ApprovalService,
-    private toastService: ToastService
+    private toastService: ToastService,
+    private confirmDialogService: ConfirmDialogService
   ) {}
 
   ngOnInit(): void {
@@ -582,27 +584,41 @@ export class StockExitFormComponent implements OnInit {
   }
 
   quickApprove(exit: StockExitResponse): void {
-    if (confirm(`Confirmer définitivement la sortie de stock ${exit.reference} ?`)) {
-      this.approvalService.getAll().subscribe({
-        next: (res) => {
-          if (res.success) {
-            const req = res.data.find(r => r.entityId === exit.id && r.status === 'PENDING');
-            if (req) {
-              this.approvalService.approve(req.id, 'Confirmé via journal de sorties').subscribe({
-                next: () => {
-                  this.toastService.success(`Sortie ${exit.reference} confirmée définitivement.`);
-                  this.loadExits();
-                  this.loadArticles();
-                },
-                error: (err) => this.toastService.error(err.error?.message || 'Erreur lors de la validation')
-              });
-            } else {
-              this.toastService.warning('Demande d\'approbation correspondante non trouvée');
+    this.confirmDialogService.confirm({
+      title: 'Validation Définitive de Sortie',
+      message: `Êtes-vous certain de vouloir confirmer définitivement la sortie de stock ${exit.reference} ?`,
+      itemDetails: {
+        name: `Référence : ${exit.reference}`,
+        code: `Motif : ${exit.reason}`,
+        subtitle: `Enregistré par : ${exit.recordedByName}`
+      },
+      consequence: 'Cette sortie sera approuvée et le déstockage des articles sera définitivement validé.',
+      type: 'info',
+      confirmText: 'Confirmer la sortie',
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.approvalService.getAll().subscribe({
+          next: (res) => {
+            if (res.success) {
+              const req = res.data.find(r => r.entityId === exit.id && r.status === 'PENDING');
+              if (req) {
+                this.approvalService.approve(req.id, 'Confirmé via journal de sorties').subscribe({
+                  next: () => {
+                    this.toastService.success(`Sortie ${exit.reference} confirmée définitivement.`);
+                    this.loadExits();
+                    this.loadArticles();
+                  },
+                  error: (err) => this.toastService.error(err.error?.message || 'Erreur lors de la validation')
+                });
+              } else {
+                this.toastService.warning('Demande d\'approbation correspondante non trouvée');
+              }
             }
           }
-        }
-      });
-    }
+        });
+      }
+    });
   }
 
   quickReject(exit: StockExitResponse): void {

@@ -5,6 +5,7 @@ import { ArticleService } from '../../core/services/article.service';
 import { FamilyService } from '../../core/services/family.service';
 import { SubFamilyService } from '../../core/services/sub-family.service';
 import { ToastService } from '../../core/services/toast.service';
+import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { AuthService } from '../../core/services/auth.service';
 import { Article, ArticleRequest, UnitOfMeasure } from '../../core/models/article.model';
 import { Family } from '../../core/models/family.model';
@@ -451,6 +452,7 @@ export class ProductListComponent implements OnInit {
     private familyService: FamilyService,
     private subFamilyService: SubFamilyService,
     private toastService: ToastService,
+    private confirmDialogService: ConfirmDialogService,
     public authService: AuthService
   ) {}
 
@@ -632,17 +634,31 @@ export class ProductListComponent implements OnInit {
   }
 
   deleteArticle(a: Article): void {
-    if (confirm(`Êtes-vous sûr de vouloir désactiver l'article "${a.name}" ?`)) {
-      this.articleService.delete(a.id).subscribe({
-        next: () => {
-          this.toastService.success(`L'article "${a.name}" a été désactivé.`);
-          this.loadArticles();
-        },
-        error: (err) => {
-          this.toastService.error(err.error?.message || 'Erreur lors de la désactivation de l\'article.');
-        }
-      });
-    }
+    this.confirmDialogService.confirm({
+      title: "Désactiver l'Article",
+      message: "Êtes-vous sûr de vouloir désactiver cet article du catalogue pharmaceutique ?",
+      itemDetails: {
+        name: a.name,
+        code: `Code: ${a.articleCode || a.code || 'N/A'}`,
+        subtitle: `Famille: ${a.familyName || 'N/A'}`
+      },
+      consequence: "Cet article n'apparaîtra plus dans les formulaires de nouvelles réceptions ou commandes tant qu'il restera inactif.",
+      type: 'warning',
+      confirmText: "Désactiver l'article",
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.articleService.delete(a.id).subscribe({
+          next: () => {
+            this.toastService.success(`L'article "${a.name}" a été désactivé.`);
+            this.loadArticles();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors de la désactivation de l\'article.');
+          }
+        });
+      }
+    });
   }
 
   private getEmptyRequest(): ArticleRequest {

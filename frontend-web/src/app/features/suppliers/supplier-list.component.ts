@@ -5,6 +5,7 @@ import { SupplierService } from '../../core/services/supplier.service';
 import { MovementService } from '../../core/services/movement.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { Supplier, SupplierRequest } from '../../core/models/supplier.model';
 import { StockEntryResponse } from '../../core/models/movement.model';
 
@@ -256,6 +257,7 @@ export class SupplierListComponent implements OnInit {
     private supplierService: SupplierService,
     private movementService: MovementService,
     private toastService: ToastService,
+    private confirmDialogService: ConfirmDialogService,
     public authService: AuthService
   ) {}
 
@@ -354,18 +356,32 @@ export class SupplierListComponent implements OnInit {
       this.toastService.warning('Seul le Super Administrateur a le droit de supprimer des fournisseurs.');
       return;
     }
-    if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement le fournisseur "${s.name}" (${s.code}) ?`)) {
-      this.supplierService.delete(s.id).subscribe({
-        next: () => {
-          this.toastService.success(`Le fournisseur "${s.name}" a été supprimé.`);
-          this.loadSuppliers();
-        },
-        error: (err) => {
-          this.toastService.error(err.error?.message || 'Erreur lors de la suppression du fournisseur.');
-          this.loadSuppliers();
-        }
-      });
-    }
+    this.confirmDialogService.confirm({
+      title: 'Supprimer le Fournisseur',
+      message: 'Êtes-vous sûr de vouloir supprimer définitivement ce fournisseur ?',
+      itemDetails: {
+        name: s.name,
+        code: `Code: ${s.code}`,
+        subtitle: `Contact: ${s.contactPerson || 'N/A'} · Tél: ${s.phone || 'N/A'}`
+      },
+      consequence: 'Attention : Les réceptions passées liées à ce fournisseur resteront archivées dans le grand livre des mouvements.',
+      type: 'danger',
+      confirmText: 'Supprimer définitivement',
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        this.supplierService.delete(s.id).subscribe({
+          next: () => {
+            this.toastService.success(`Le fournisseur "${s.name}" a été supprimé.`);
+            this.loadSuppliers();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors de la suppression du fournisseur.');
+            this.loadSuppliers();
+          }
+        });
+      }
+    });
   }
 }
 
