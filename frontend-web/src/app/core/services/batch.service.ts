@@ -21,8 +21,12 @@ export class BatchService {
     return this.http.get<ApiResponse<Batch[]>>(`${this.baseUrl}/product/${productId}`);
   }
 
-  getFefoBatches(productId: string): Observable<ApiResponse<Batch[]>> {
-    return this.http.get<ApiResponse<Batch[]>>(`${this.baseUrl}/product/${productId}/fefo`);
+  getFefoBatches(productId: string, expiredOnly: boolean = false): Observable<ApiResponse<Batch[]>> {
+    let params = new HttpParams();
+    if (expiredOnly) {
+      params = params.set('expiredOnly', 'true');
+    }
+    return this.http.get<ApiResponse<Batch[]>>(`${this.baseUrl}/product/${productId}/fefo`, { params });
   }
 
   getExpiring(days: number = 30): Observable<ApiResponse<Batch[]>> {

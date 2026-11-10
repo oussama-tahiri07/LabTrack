@@ -11,7 +11,7 @@ import { ToastService } from '../../../core/services/toast.service';
 import { Article } from '../../../core/models/article.model';
 import { Batch } from '../../../core/models/batch.model';
 import { UserResponse, UserSummary } from '../../../core/models/auth.model';
-import { ExitReason, StockExitRequest, StockExitResponse } from '../../../core/models/movement.model';
+import { ExitReason, PickingStrategy, StockExitRequest, StockExitResponse } from '../../../core/models/movement.model';
 import { CodeScannerModalComponent } from '../../../shared/components/code-scanner-modal.component';
 
 @Component({
@@ -52,7 +52,7 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
           <div class="grid-3">
             <div class="form-group">
               <label class="form-label">Motif de la Sortie *</label>
-              <select class="form-control" [(ngModel)]="request.reason" name="reason" required>
+              <select class="form-control" [(ngModel)]="request.reason" name="reason" (change)="onReasonChanged()" required>
                 @for (r of exitReasons; track r.value) {
                   <option [value]="r.value">{{ r.label }}</option>
                 }
@@ -99,7 +99,7 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
               <div class="form-group">
                 <label class="form-label">Sélection du Lot</label>
                 <select class="form-control" [(ngModel)]="item.batchId" name="batchId" (change)="onBatchChanged()">
-                  <option value="">(Recommandé) Attribution automatique FEFO (Premier périmé, premier sorti)</option>
+                  <option value="">(Attribution Automatique) Selon la stratégie ci-dessous</option>
                   @for (b of availableBatches; track b.id) {
                     <option [value]="b.id">
                       Lot: {{ b.batchNumber }} (Stock: {{ b.currentStock || b.currentQuantity }} · Pér: {{ b.expiryDate }} · [{{ b.qualityStatus || 'CONFORME' }}])
@@ -107,6 +107,18 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
                   }
                 </select>
               </div>
+
+              @if (!item.batchId) {
+                <div class="form-group">
+                  <label class="form-label">Règle d'Allocation Automatique *</label>
+                  <select class="form-control" [(ngModel)]="item.pickingStrategy" name="pickingStrategy">
+                    @for (s of pickingStrategies; track s.value) {
+                      <option [value]="s.value">{{ s.label }}</option>
+                    }
+                  </select>
+                  <div class="text-xs text-muted mt-1">{{ getStrategyDesc(item.pickingStrategy) }}</div>
+                </div>
+              }
 
               <div class="form-group">
                 <label class="form-label">Quantité à Sortir *</label>
@@ -195,6 +207,9 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
                       <div class="exit-item-badge">
                         <strong>{{ it.articleName || it.productName }}</strong> (Lot: {{ it.batchNumber }})
                         <span class="badge badge-danger ml-2">-{{ it.quantity }}</span>
+                        @if (it.pickingStrategy) {
+                          <span class="badge badge-secondary ml-1">{{ it.pickingStrategy }}</span>
+                        }
                       </div>
                     }
                   </td>
@@ -351,6 +366,13 @@ export class StockExitFormComponent implements OnInit {
     { value: 'OTHER', label: 'Autre motif interne' }
   ];
 
+  pickingStrategies: { value: PickingStrategy; label: string; desc: string }[] = [
+    { value: 'FEFO', label: 'FEFO (Premier Périmé, Premier Sorti)', desc: 'Standard pharmaceutique : déstocke en priorité les lots à péremption la plus proche' },
+    { value: 'FIFO', label: 'FIFO (Premier Entré, Premier Sorti)', desc: 'Recommandé pour consommables, plastiques, verrerie et matériel non-périssable' },
+    { value: 'SINGLE_BATCH', label: 'Mono-Lot (Anti-Morcellement)', desc: 'Exige que la totalité de la ligne provienne d\'un lot unique (évite de fragmenter)' },
+    { value: 'CLEAN_SWEEP', label: 'Vidange d\'Entames (Batch Exhaustion)', desc: 'Pour les lots proches en péremption, vide en priorité les entames et petits reliquats' }
+  ];
+
   request: StockExitRequest = {
     reason: 'DISPENSING',
     responsibleEmployeeId: '',
@@ -359,10 +381,16 @@ export class StockExitFormComponent implements OnInit {
     items: []
   };
 
-  item = {
+  item: {
+    articleId: string;
+    batchId: string;
+    quantity: number;
+    pickingStrategy: PickingStrategy;
+  } = {
     articleId: '',
     batchId: '',
-    quantity: 1
+    quantity: 1,
+    pickingStrategy: 'FEFO'
   };
 
   constructor(
@@ -437,17 +465,42 @@ export class StockExitFormComponent implements OnInit {
     });
   }
 
+  getStrategyDesc(strat: PickingStrategy): string {
+    const found = this.pickingStrategies.find((s) => s.value === strat);
+    return found ? found.desc : '';
+  }
+
+  onReasonChanged(): void {
+    if (this.selectedArticle) {
+      this.loadBatchesForSelectedArticle();
+    }
+  }
+
+  loadBatchesForSelectedArticle(): void {
+    if (!this.selectedArticle) return;
+    const isDisposal = this.request.reason === 'EXPIRED_DISPOSAL';
+    this.batchService.getFefoBatches(this.selectedArticle.id, isDisposal).subscribe({
+      next: (res) => {
+        if (res.success) this.availableBatches = res.data;
+      }
+    });
+  }
+
   onArticleChanged(): void {
     this.selectedArticle = this.articles.find((a) => a.id === this.item.articleId) || null;
     this.item.batchId = '';
 
     if (this.selectedArticle) {
       this.maxAvailableQuantity = this.selectedArticle.currentStock;
-      this.batchService.getFefoBatches(this.selectedArticle.id).subscribe({
-        next: (res) => {
-          if (res.success) this.availableBatches = res.data;
-        }
-      });
+      // Auto-adapt picking strategy based on article nature
+      if (this.selectedArticle.perishable === false) {
+        this.item.pickingStrategy = 'FIFO';
+      } else if (this.selectedArticle.defaultPickingStrategy) {
+        this.item.pickingStrategy = this.selectedArticle.defaultPickingStrategy;
+      } else {
+        this.item.pickingStrategy = 'FEFO';
+      }
+      this.loadBatchesForSelectedArticle();
     } else {
       this.maxAvailableQuantity = 0;
       this.availableBatches = [];
@@ -499,7 +552,8 @@ export class StockExitFormComponent implements OnInit {
           articleId: this.item.articleId,
           productId: this.item.articleId,
           batchId: this.item.batchId || undefined,
-          quantity: this.item.quantity
+          quantity: this.item.quantity,
+          pickingStrategy: !this.item.batchId ? this.item.pickingStrategy : undefined
         }
       ]
     };

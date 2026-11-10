@@ -25,6 +25,9 @@ public class StockExitItemRequest {
     // Optional: if null, the system deducts from earliest active row
     private UUID warehouseRowId;
 
+    // Optional: picking strategy override (FEFO, FIFO, SINGLE_BATCH, CLEAN_SWEEP)
+    private com.pharma.stock.movement.PickingStrategy pickingStrategy;
+
     @NotNull(message = "Quantity is required")
     @DecimalMin(value = "0.001", message = "Quantity must be greater than 0")
     private BigDecimal quantity;

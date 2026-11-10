@@ -8,6 +8,8 @@ export type ExitReason =
   | 'INTERNAL_TRANSFER'
   | 'OTHER';
 
+export type PickingStrategy = 'FEFO' | 'FIFO' | 'SINGLE_BATCH' | 'CLEAN_SWEEP';
+
 export interface StockEntryItemRequest {
   articleId?: string;
   productId?: string; // Backward compatibility
@@ -67,9 +69,10 @@ export interface StockEntryResponse {
 export interface StockExitItemRequest {
   articleId?: string;
   productId?: string; // Backward compatibility
-  batchId?: string; // If omitted, FEFO applies
+  batchId?: string; // If omitted, pickingStrategy applies
   warehouseRowId?: string;
   quantity: number;
+  pickingStrategy?: PickingStrategy;
 }
 
 export interface StockExitRequest {
@@ -95,6 +98,7 @@ export interface StockExitItemResponse {
   rowName?: string;
   warehouseName?: string;
   quantity: number;
+  pickingStrategy?: string;
 }
 
 export interface StockExitResponse {

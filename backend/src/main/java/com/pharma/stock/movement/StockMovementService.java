@@ -33,11 +33,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -105,6 +109,197 @@ public class StockMovementService {
         throw new ApiException("No warehouse row found. Please configure warehouse storage rows first.");
     }
 
+    private boolean isExpiredDisposalReason(String reason) {
+        if (reason == null) return false;
+        String r = reason.trim().toUpperCase();
+        return r.equals("EXPIRED_DISPOSAL")
+                || r.contains("EXPIRED")
+                || r.contains("PERIM")
+                || r.contains("REBUT")
+                || r.contains("DESTRUCTION");
+    }
+
+    private void validateBatchForExit(Batch batch, Article article, String reason) {
+        if (!batch.getArticle().getId().equals(article.getId())) {
+            throw new ApiException(String.format("Le lot '%s' n'appartient pas à l'article '%s'",
+                    batch.getBatchNumber(), article.getName()));
+        }
+
+        boolean isDisposal = isExpiredDisposalReason(reason);
+
+        if (batch.isExpired() && !isDisposal) {
+            throw new ApiException(String.format(
+                    "Le lot '%s' de l'article '%s' est périmé depuis le %s. Sa sortie est interdite pour le motif '%s' (autorisée uniquement pour 'Destruction / Rebut de produits périmés').",
+                    batch.getBatchNumber(), article.getName(), batch.getExpiryDate(), reason));
+        }
+
+        if (!batch.isExpired() && isDisposal) {
+            throw new ApiException(String.format(
+                    "Le lot '%s' de l'article '%s' n'est pas périmé (date de péremption : %s). Le motif 'Destruction / Rebut de produits périmés' ne s'applique qu'aux lots déjà périmés.",
+                    batch.getBatchNumber(), article.getName(), batch.getExpiryDate()));
+        }
+    }
+
+    /**
+     * Determine effective picking strategy for an article withdrawal.
+     */
+    private PickingStrategy resolvePickingStrategy(StockExitItemRequest itemReq, Article article) {
+        if (itemReq.getPickingStrategy() != null) {
+            return itemReq.getPickingStrategy();
+        }
+        if (!article.isPerishable()) {
+            return PickingStrategy.FIFO;
+        }
+        if (article.getDefaultPickingStrategy() != null) {
+            return article.getDefaultPickingStrategy();
+        }
+        return PickingStrategy.FEFO;
+    }
+
+    /**
+     * Resolve candidate balances according to the chosen strategy:
+     * - FEFO: Earliest expiry date first.
+     * - FIFO: Earliest reception / arrival date first (stock_entries.entry_date).
+     * - SINGLE_BATCH: Full quantity from 1 single lot (anti-fragmentation).
+     * - CLEAN_SWEEP: Clear out remnants when expiry dates are similar (within 60 days).
+     */
+    private List<StockBalance> resolveCandidateBalances(Article article, BigDecimal requestedQty, PickingStrategy strategy, boolean isDisposal) {
+        if (isDisposal) {
+            List<StockBalance> expired = stockBalanceRepository.findExpiredBalancesByArticleFEFO(article.getId());
+            if (expired.isEmpty()) {
+                throw new ApiException(String.format(
+                        "Aucun lot périmé disponible en stock pour l'article '%s' (%s).",
+                        article.getName(), article.getArticleCode()));
+            }
+            return expired;
+        }
+
+        switch (strategy) {
+            case FIFO:
+                return stockBalanceRepository.findActiveBalancesByArticleFIFO(article.getId());
+
+            case SINGLE_BATCH:
+                return resolveSingleBatchBalances(article, requestedQty);
+
+            case CLEAN_SWEEP:
+                return resolveCleanSweepBalances(article, requestedQty);
+
+            case FEFO:
+            default:
+                return stockBalanceRepository.findActiveBalancesByArticleFEFO(article.getId());
+        }
+    }
+
+    /**
+     * SINGLE_BATCH (Mono-Lot / Anti-Fragmentation):
+     * Guarantees that the entire requested quantity comes from a single lot.
+     */
+    private List<StockBalance> resolveSingleBatchBalances(Article article, BigDecimal requestedQty) {
+        List<StockBalance> allBalances = article.isPerishable()
+                ? stockBalanceRepository.findActiveBalancesByArticleFEFO(article.getId())
+                : stockBalanceRepository.findActiveBalancesByArticleFIFO(article.getId());
+
+        if (allBalances.isEmpty()) {
+            return allBalances;
+        }
+
+        Map<UUID, List<StockBalance>> byBatch = allBalances.stream()
+                .collect(Collectors.groupingBy(sb -> sb.getBatch().getId(), LinkedHashMap::new, Collectors.toList()));
+
+        List<Map.Entry<UUID, List<StockBalance>>> qualifying = byBatch.entrySet().stream()
+                .filter(entry -> {
+                    BigDecimal totalBatch = entry.getValue().stream()
+                            .map(StockBalance::getQuantity)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    return totalBatch.compareTo(requestedQty) >= 0;
+                })
+                .collect(Collectors.toList());
+
+        if (qualifying.isEmpty()) {
+            BigDecimal maxAvailableInSingleBatch = byBatch.values().stream()
+                    .map(list -> list.stream().map(StockBalance::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add))
+                    .max(BigDecimal::compareTo)
+                    .orElse(BigDecimal.ZERO);
+
+            throw new ApiException(String.format(
+                    "Règle Mono-Lot non satisfaite pour l'article '%s' : aucun lot unique ne dispose de la quantité requise (%s). Le lot le plus pourvu dispose de %s unité(s). Veuillez ajuster la quantité ou désactiver le mode Mono-Lot.",
+                    article.getName(), requestedQty, maxAvailableInSingleBatch));
+        }
+
+        qualifying.sort((e1, e2) -> {
+            Batch b1 = e1.getValue().get(0).getBatch();
+            Batch b2 = e2.getValue().get(0).getBatch();
+
+            if (article.isPerishable() && b1.getExpiryDate() != null && b2.getExpiryDate() != null) {
+                int cmp = b1.getExpiryDate().compareTo(b2.getExpiryDate());
+                if (cmp != 0) return cmp;
+            }
+
+            BigDecimal total1 = e1.getValue().stream().map(StockBalance::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal total2 = e2.getValue().stream().map(StockBalance::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            return total1.compareTo(total2);
+        });
+
+        return qualifying.get(0).getValue();
+    }
+
+    /**
+     * CLEAN_SWEEP (Vidange d'Entames / Batch Exhaustion):
+     * If multiple lots have similar expiry dates (within 60 days of the earliest expiry),
+     * prioritize exact matches or smallest quantities to clear out shelf remnants.
+     */
+    private List<StockBalance> resolveCleanSweepBalances(Article article, BigDecimal requestedQty) {
+        List<StockBalance> fefoBalances = stockBalanceRepository.findActiveBalancesByArticleFEFO(article.getId());
+        if (fefoBalances.size() <= 1) {
+            return fefoBalances;
+        }
+
+        LocalDate minExpiry = fefoBalances.stream()
+                .map(sb -> sb.getBatch().getExpiryDate())
+                .filter(Objects::nonNull)
+                .min(LocalDate::compareTo)
+                .orElse(null);
+
+        if (minExpiry == null) {
+            List<StockBalance> sorted = new ArrayList<>(fefoBalances);
+            sorted.sort(Comparator.comparing(StockBalance::getQuantity));
+            return sorted;
+        }
+
+        LocalDate similarityThreshold = minExpiry.plusDays(60);
+
+        List<StockBalance> nearTermCandidates = new ArrayList<>();
+        List<StockBalance> laterCandidates = new ArrayList<>();
+
+        for (StockBalance sb : fefoBalances) {
+            LocalDate exp = sb.getBatch().getExpiryDate();
+            if (exp == null || !exp.isAfter(similarityThreshold)) {
+                nearTermCandidates.add(sb);
+            } else {
+                laterCandidates.add(sb);
+            }
+        }
+
+        nearTermCandidates.sort((b1, b2) -> {
+            boolean b1Exact = b1.getQuantity().compareTo(requestedQty) == 0;
+            boolean b2Exact = b2.getQuantity().compareTo(requestedQty) == 0;
+            if (b1Exact && !b2Exact) return -1;
+            if (!b1Exact && b2Exact) return 1;
+
+            int qtyCmp = b1.getQuantity().compareTo(b2.getQuantity());
+            if (qtyCmp != 0) return qtyCmp;
+
+            if (b1.getBatch().getExpiryDate() != null && b2.getBatch().getExpiryDate() != null) {
+                return b1.getBatch().getExpiryDate().compareTo(b2.getBatch().getExpiryDate());
+            }
+            return 0;
+        });
+
+        List<StockBalance> result = new ArrayList<>(nearTermCandidates);
+        result.addAll(laterCandidates);
+        return result;
+    }
+
     @Transactional
     public StockEntryResponse recordStockEntry(StockEntryRequest request) {
         Supplier supplier = supplierRepository.findById(request.getSupplierId())
@@ -127,6 +322,7 @@ public class StockMovementService {
                 .supplier(supplier)
                 .entryDate(request.getEntryDate() != null ? request.getEntryDate() : LocalDateTime.now())
                 .createdBy(currentUser)
+                .recordedBy(currentUser)
                 .notes(request.getNotes())
                 .items(new ArrayList<>())
                 .build();
@@ -147,15 +343,24 @@ public class StockMovementService {
                     .orElse(null);
 
             if (batch == null) {
+                int initQty = itemReq.getQuantity() != null ? itemReq.getQuantity().intValue() : 0;
                 batch = Batch.builder()
                         .article(article)
                         .batchNumber(cleanBatchNumber)
                         .manufacturingDate(itemReq.getManufacturingDate())
                         .expiryDate(itemReq.getExpiryDate())
                         .qualityStatus(itemReq.getQualityStatus() != null ? itemReq.getQualityStatus() : "CONFORME")
+                        .initialQuantity(initQty)
+                        .currentQuantity(initQty)
+                        .status("ACTIVE")
                         .active(true)
                         .build();
                 batch = batchRepository.save(batch);
+            } else {
+                if (batch.getCurrentQuantity() != null && itemReq.getQuantity() != null) {
+                    batch.setCurrentQuantity(batch.getCurrentQuantity() + itemReq.getQuantity().intValue());
+                    batchRepository.save(batch);
+                }
             }
 
             // 2. Update or create StockBalance for (batch, warehouseRow)
@@ -184,6 +389,9 @@ public class StockMovementService {
                     .warehouseRow(warehouseRow)
                     .quantity(itemReq.getQuantity())
                     .unitPrice(unitPrice)
+                    .batchNumber(batch.getBatchNumber())
+                    .manufacturingDate(batch.getManufacturingDate())
+                    .expiryDate(batch.getExpiryDate())
                     .build();
 
             entry.getItems().add(item);
@@ -215,6 +423,8 @@ public class StockMovementService {
                 .exitDate(LocalDateTime.now())
                 .reason(request.getReason())
                 .createdBy(responsible)
+                .recordedBy(currentUser)
+                .responsibleEmployee(responsible)
                 .notes(request.getNotes())
                 .status(initialStatus)
                 .isTemporary(isAdjoint)
@@ -238,6 +448,8 @@ public class StockMovementService {
                         .findByBatchIdAndWarehouseRowId(itemReq.getBatchId(), itemReq.getWarehouseRowId())
                         .orElseThrow(() -> new ApiException("No stock found for batch in specified row"));
 
+                validateBatchForExit(balance.getBatch(), article, request.getReason());
+
                 if (balance.getQuantity().compareTo(requestedQty) < 0) {
                     throw new ApiException(String.format(
                             "Insufficient stock in row '%s' for batch %s of article '%s'. Requested: %s, Available: %s",
@@ -254,11 +466,16 @@ public class StockMovementService {
                         .batch(balance.getBatch())
                         .warehouseRow(balance.getWarehouseRow())
                         .quantity(requestedQty)
+                        .pickingStrategy(PickingStrategy.FEFO)
                         .build();
                 exit.getItems().add(exitItem);
 
             } else if (itemReq.getBatchId() != null) {
                 // Specific batch requested, allocate across rows where batch is present
+                Batch batch = batchRepository.findById(itemReq.getBatchId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Batch", "id", itemReq.getBatchId()));
+                validateBatchForExit(batch, article, request.getReason());
+
                 List<StockBalance> balances = stockBalanceRepository.findByBatchId(itemReq.getBatchId()).stream()
                         .filter(sb -> sb.getQuantity().compareTo(BigDecimal.ZERO) > 0)
                         .collect(Collectors.toList());
@@ -287,6 +504,7 @@ public class StockMovementService {
                             .batch(b.getBatch())
                             .warehouseRow(b.getWarehouseRow())
                             .quantity(toDeduct)
+                            .pickingStrategy(PickingStrategy.FEFO)
                             .build();
                     exit.getItems().add(exitItem);
 
@@ -294,20 +512,33 @@ public class StockMovementService {
                 }
 
             } else {
-                // Automatic FEFO Allocation (First Expired, First Out)
-                List<StockBalance> fefoBalances = stockBalanceRepository.findActiveBalancesByArticleFEFO(article.getId());
-                BigDecimal totalArticleStock = fefoBalances.stream()
+                // Automatic Allocation using the resolved picking strategy:
+                // FEFO, FIFO, SINGLE_BATCH, or CLEAN_SWEEP
+                boolean isDisposal = isExpiredDisposalReason(request.getReason());
+                PickingStrategy effectiveStrategy = isDisposal ? PickingStrategy.FEFO : resolvePickingStrategy(itemReq, article);
+
+                List<StockBalance> candidateBalances = resolveCandidateBalances(article, requestedQty, effectiveStrategy, isDisposal);
+
+                BigDecimal totalArticleStock = candidateBalances.stream()
                         .map(StockBalance::getQuantity)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
 
                 if (totalArticleStock.compareTo(requestedQty) < 0) {
+                    if (!isDisposal && article.isPerishable()) {
+                        BigDecimal expiredStock = stockBalanceRepository.getExpiredQuantityByArticleId(article.getId());
+                        if (expiredStock != null && expiredStock.compareTo(BigDecimal.ZERO) > 0) {
+                            throw new ApiException(String.format(
+                                    "Stock conforme et non périmé insuffisant pour l'article '%s' (%s). Demandé: %s, Disponible non périmé: %s. (Note: %s unité(s) en stock sont bloquées car périmées).",
+                                    article.getName(), article.getArticleCode(), requestedQty, totalArticleStock, expiredStock));
+                        }
+                    }
                     throw new ApiException(String.format(
-                            "Insufficient total stock for article '%s' (%s). Requested: %s, Available: %s",
-                            article.getName(), article.getArticleCode(), requestedQty, totalArticleStock));
+                            "Stock insuffisant pour l'article '%s' (%s). Demandé: %s, Disponible: %s (Stratégie: %s)",
+                            article.getName(), article.getArticleCode(), requestedQty, totalArticleStock, effectiveStrategy));
                 }
 
                 BigDecimal remainingToDeduct = requestedQty;
-                for (StockBalance b : fefoBalances) {
+                for (StockBalance b : candidateBalances) {
                     if (remainingToDeduct.compareTo(BigDecimal.ZERO) <= 0) break;
 
                     BigDecimal toDeduct = b.getQuantity().min(remainingToDeduct);
@@ -320,6 +551,7 @@ public class StockMovementService {
                             .batch(b.getBatch())
                             .warehouseRow(b.getWarehouseRow())
                             .quantity(toDeduct)
+                            .pickingStrategy(effectiveStrategy)
                             .build();
                     exit.getItems().add(exitItem);
 
@@ -594,6 +826,7 @@ public class StockMovementService {
                         .rowName(item.getWarehouseRow().getRowName())
                         .warehouseName(item.getWarehouseRow().getWarehouse() != null ? item.getWarehouseRow().getWarehouse().getName() : "")
                         .quantity(item.getQuantity())
+                        .pickingStrategy(item.getPickingStrategy() != null ? item.getPickingStrategy().name() : null)
                         .build())
                 .collect(Collectors.toList());
 

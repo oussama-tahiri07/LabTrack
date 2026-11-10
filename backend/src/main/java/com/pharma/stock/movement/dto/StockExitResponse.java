@@ -55,5 +55,6 @@ public class StockExitResponse {
         private String warehouseName;
 
         private BigDecimal quantity;
+        private String pickingStrategy;
     }
 }

@@ -98,6 +98,9 @@ public class ArticleService {
                 .maxStock(request.getMaxStock() != null ? request.getMaxStock() : BigDecimal.ZERO)
                 .description(request.getDescription())
                 .active(request.getActive() == null || request.getActive())
+                .perishable(request.getPerishable() == null || request.getPerishable())
+                .defaultPickingStrategy(request.getDefaultPickingStrategy() != null ? request.getDefaultPickingStrategy() :
+                        (Boolean.FALSE.equals(request.getPerishable()) ? com.pharma.stock.movement.PickingStrategy.FIFO : com.pharma.stock.movement.PickingStrategy.FEFO))
                 .build();
 
         return mapToResponse(articleRepository.save(article));
@@ -157,6 +160,14 @@ public class ArticleService {
         if (request.getActive() != null) {
             article.setActive(request.getActive());
         }
+        if (request.getPerishable() != null) {
+            article.setPerishable(request.getPerishable());
+        }
+        if (request.getDefaultPickingStrategy() != null) {
+            article.setDefaultPickingStrategy(request.getDefaultPickingStrategy());
+        } else if (Boolean.FALSE.equals(request.getPerishable())) {
+            article.setDefaultPickingStrategy(com.pharma.stock.movement.PickingStrategy.FIFO);
+        }
 
         return mapToResponse(articleRepository.save(article));
     }
@@ -204,6 +215,8 @@ public class ArticleService {
                 .maxStock(a.getMaxStock())
                 .description(a.getDescription())
                 .active(a.isActive())
+                .perishable(a.isPerishable())
+                .defaultPickingStrategy(a.getDefaultPickingStrategy() != null ? a.getDefaultPickingStrategy().name() : "FEFO")
                 .currentStock(currentStock)
                 .isLowStock(isLowStock)
                 .isOverStock(isOverStock)

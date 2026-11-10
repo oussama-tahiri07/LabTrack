@@ -256,6 +256,26 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
               </div>
             </div>
 
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Nature du Produit *</label>
+                <select class="form-control" [(ngModel)]="currentRequest.perishable" name="perishable">
+                  <option [ngValue]="true">Périssable (Médicament, Réactif chimique avec DLUO)</option>
+                  <option [ngValue]="false">Non-Périssable (Verrerie, Plastique, Aiguilles, Emballage)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Stratégie de Sortie par Défaut *</label>
+                <select class="form-control" [(ngModel)]="currentRequest.defaultPickingStrategy" name="defaultPickingStrategy">
+                  <option value="FEFO">FEFO (Premier Périmé, Premier Sorti - Médicaments)</option>
+                  <option value="FIFO">FIFO (Premier Entré, Premier Sorti - Matériel)</option>
+                  <option value="SINGLE_BATCH">Mono-Lot (Anti-Morcellement / Lot Unique)</option>
+                  <option value="CLEAN_SWEEP">Vidange d'Entames (Épuisement des Reliquats)</option>
+                </select>
+              </div>
+            </div>
+
             <div class="form-group">
               <label class="form-label">Description / Spécifications</label>
               <textarea class="form-control" rows="2" [(ngModel)]="currentRequest.description" name="description"></textarea>
@@ -560,7 +580,9 @@ export class ProductListComponent implements OnInit {
       maxStock: a.maxStock,
       unitPrice: a.unitPrice,
       description: a.description,
-      active: a.active
+      active: a.active,
+      perishable: a.perishable ?? true,
+      defaultPickingStrategy: a.defaultPickingStrategy || 'FEFO'
     };
     this.showModal = true;
   }
@@ -635,7 +657,9 @@ export class ProductListComponent implements OnInit {
       maxStock: 100,
       unitPrice: 0,
       description: '',
-      active: true
+      active: true,
+      perishable: true,
+      defaultPickingStrategy: 'FEFO'
     };
   }
 }

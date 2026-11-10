@@ -37,6 +37,8 @@ public class ArticleResponse {
     private BigDecimal maxStock;
     private String description;
     private boolean active;
+    private boolean perishable;
+    private String defaultPickingStrategy;
 
     private BigDecimal currentStock;
     private boolean isLowStock;

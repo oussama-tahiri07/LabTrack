@@ -65,6 +65,17 @@ public class StockExit extends BaseEntity {
     @JoinColumn(name = "created_by", nullable = false)
     private User createdBy;
 
+    /**
+     * Backward-compatibility column mappings for legacy database schema
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "recorded_by")
+    private User recordedBy;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "responsible_employee_id")
+    private User responsibleEmployee;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 

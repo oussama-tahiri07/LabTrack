@@ -31,6 +31,8 @@ public class ArticleRequest {
     private BigDecimal maxStock;
     private String description;
     private Boolean active;
+    private Boolean perishable;
+    private com.pharma.stock.movement.PickingStrategy defaultPickingStrategy;
 
     public String resolveArticleCode() {
         if (articleCode != null && !articleCode.trim().isEmpty()) {

@@ -73,6 +73,15 @@ public class Article extends BaseEntity {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    @Builder.Default
+    @Column(name = "is_perishable")
+    private boolean perishable = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "default_picking_strategy", length = 30)
+    @Builder.Default
+    private com.pharma.stock.movement.PickingStrategy defaultPickingStrategy = com.pharma.stock.movement.PickingStrategy.FEFO;
+
     // Backward compatibility helper for code
     public String getCode() {
         return articleCode;

@@ -11,6 +11,8 @@ export type UnitOfMeasure =
   | 'GRAM'
   | 'KIT';
 
+export type PickingStrategy = 'FEFO' | 'FIFO' | 'SINGLE_BATCH' | 'CLEAN_SWEEP';
+
 export interface Article {
   id: string;
   articleCode: string;
@@ -29,6 +31,8 @@ export interface Article {
   maxStock: number;
   description?: string;
   active: boolean;
+  perishable?: boolean;
+  defaultPickingStrategy?: PickingStrategy;
   currentStock: number;
   isLowStock: boolean;
   isOverStock: boolean;
@@ -49,6 +53,8 @@ export interface ArticleRequest {
   maxStock: number;
   description?: string;
   active?: boolean;
+  perishable?: boolean;
+  defaultPickingStrategy?: PickingStrategy;
 }
 
 // Aliases for transition

@@ -47,6 +47,18 @@ public class Batch extends BaseEntity {
     @Builder.Default
     private String qualityStatus = "CONFORME";
 
+    @Column(name = "initial_quantity")
+    @Builder.Default
+    private Integer initialQuantity = 0;
+
+    @Column(name = "current_quantity")
+    @Builder.Default
+    private Integer currentQuantity = 0;
+
+    @Column(name = "status", length = 30)
+    @Builder.Default
+    private String status = "ACTIVE";
+
     @Builder.Default
     @Column(name = "is_active", nullable = false)
     private boolean active = true;

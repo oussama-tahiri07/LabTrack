@@ -48,6 +48,13 @@ public class StockEntry extends BaseEntity {
     @JoinColumn(name = "created_by", nullable = false)
     private User createdBy;
 
+    /**
+     * Backward-compatibility column mapping for legacy database schema
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "recorded_by")
+    private User recordedBy;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 

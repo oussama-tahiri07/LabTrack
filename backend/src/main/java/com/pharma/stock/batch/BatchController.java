@@ -39,7 +39,12 @@ public class BatchController {
 
     @GetMapping({"/article/{articleId}/fefo", "/product/{articleId}/fefo"})
     @Operation(summary = "Get available batches ordered by expiration (FEFO: First Expired, First Out)")
-    public ResponseEntity<ApiResponse<List<BatchResponse>>> getFefoBatches(@PathVariable UUID articleId) {
+    public ResponseEntity<ApiResponse<List<BatchResponse>>> getFefoBatches(
+            @PathVariable UUID articleId,
+            @RequestParam(required = false, defaultValue = "false") boolean expiredOnly) {
+        if (expiredOnly) {
+            return ResponseEntity.ok(ApiResponse.ok(batchService.getExpiredBatchesByArticle(articleId)));
+        }
         return ResponseEntity.ok(ApiResponse.ok(batchService.getAvailableBatchesFefo(articleId)));
     }
 

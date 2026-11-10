@@ -6,6 +6,8 @@ import com.pharma.stock.common.BaseEntity;
 import com.pharma.stock.warehouse.WarehouseRow;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -42,4 +44,8 @@ public class StockExitItem extends BaseEntity {
 
     @Column(nullable = false, precision = 14, scale = 3)
     private BigDecimal quantity;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "picking_strategy", length = 30)
+    private PickingStrategy pickingStrategy;
 }

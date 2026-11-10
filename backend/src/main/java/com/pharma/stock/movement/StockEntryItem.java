@@ -17,6 +17,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "stock_entry_items")
@@ -45,4 +46,16 @@ public class StockEntryItem extends BaseEntity {
 
     @Column(name = "unit_price", precision = 12, scale = 2)
     private BigDecimal unitPrice;
+
+    /**
+     * Backward-compatibility mappings for legacy database columns
+     */
+    @Column(name = "batch_number", length = 50)
+    private String batchNumber;
+
+    @Column(name = "manufacturing_date")
+    private LocalDate manufacturingDate;
+
+    @Column(name = "expiry_date")
+    private LocalDate expiryDate;
 }

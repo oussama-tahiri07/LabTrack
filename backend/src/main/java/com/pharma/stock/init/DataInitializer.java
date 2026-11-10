@@ -76,6 +76,39 @@ public class DataInitializer implements CommandLineRunner {
                   END IF;
                 END $$;
             """);
+
+            // Drop any legacy foreign keys on ANY table pointing to the obsolete 'products' table
+            jdbcTemplate.execute("""
+                DO $$ 
+                DECLARE
+                    r RECORD;
+                BEGIN 
+                    -- 1. Drop all foreign key constraints on any table that reference 'products'
+                    FOR r IN (
+                        SELECT tc.table_name, tc.constraint_name 
+                        FROM information_schema.table_constraints tc
+                        JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name
+                        WHERE tc.constraint_type = 'FOREIGN KEY'
+                          AND ccu.table_name = 'products'
+                    ) LOOP
+                        EXECUTE 'ALTER TABLE ' || quote_ident(r.table_name) || ' DROP CONSTRAINT IF EXISTS ' || quote_ident(r.constraint_name) || ' CASCADE';
+                    END LOOP;
+
+                    -- 2. Explicitly drop the legacy constraint name from previous Hibernate generation
+                    EXECUTE 'ALTER TABLE batches DROP CONSTRAINT IF EXISTS fkjb38v1mk479a6t6ay2mewo03m CASCADE';
+
+                    -- 3. Ensure foreign key on batches correctly points to 'articles(id)'
+                    IF NOT EXISTS (
+                        SELECT 1 FROM information_schema.table_constraints tc
+                        JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name
+                        WHERE tc.table_name = 'batches' 
+                          AND tc.constraint_type = 'FOREIGN KEY'
+                          AND ccu.table_name = 'articles'
+                    ) THEN
+                        ALTER TABLE batches ADD CONSTRAINT fk_batches_articles FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE;
+                    END IF;
+                END $$;
+            """);
             
             // Clean up any orphaned batches referencing deleted articles
             jdbcTemplate.execute("DELETE FROM stock_balances WHERE batch_id IN (SELECT id FROM batches WHERE article_id IS NULL OR article_id NOT IN (SELECT id FROM articles))");
@@ -83,7 +116,34 @@ public class DataInitializer implements CommandLineRunner {
             jdbcTemplate.execute("DELETE FROM stock_exit_items WHERE batch_id IN (SELECT id FROM batches WHERE article_id IS NULL OR article_id NOT IN (SELECT id FROM articles))");
             jdbcTemplate.execute("DELETE FROM batches WHERE article_id IS NULL OR article_id NOT IN (SELECT id FROM articles)");
 
-            jdbcTemplate.execute("ALTER TABLE batches ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;");
+            // Drop NOT NULL constraints on legacy columns and apply defaults safely
+            jdbcTemplate.execute("""
+                DO $$
+                BEGIN
+                    BEGIN ALTER TABLE batches ALTER COLUMN current_quantity DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE batches ALTER COLUMN initial_quantity DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE batches ALTER COLUMN status DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE batches ALTER COLUMN storage_location DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE batches ALTER COLUMN current_quantity SET DEFAULT 0; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE batches ALTER COLUMN initial_quantity SET DEFAULT 0; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE batches ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true; EXCEPTION WHEN OTHERS THEN NULL; END;
+
+                    BEGIN ALTER TABLE articles ADD COLUMN IF NOT EXISTS is_perishable BOOLEAN DEFAULT true; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN UPDATE articles SET is_perishable = true WHERE is_perishable IS NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE articles ADD COLUMN IF NOT EXISTS default_picking_strategy VARCHAR(30) DEFAULT 'FEFO'; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN UPDATE articles SET default_picking_strategy = 'FEFO' WHERE default_picking_strategy IS NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+
+                    BEGIN ALTER TABLE stock_entries ALTER COLUMN recorded_by DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_exits ALTER COLUMN recorded_by DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_exits ALTER COLUMN responsible_employee_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+
+                    BEGIN ALTER TABLE stock_entry_items ALTER COLUMN batch_number DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entry_items ALTER COLUMN manufacturing_date DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entry_items ALTER COLUMN expiry_date DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entry_items ALTER COLUMN product_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_exit_items ALTER COLUMN product_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                END $$;
+            """);
             log.info("Database constraints and user default fields verified/updated successfully.");
         } catch (Exception e) {
             log.debug("Database constraint check adjustment skipped: {}", e.getMessage());

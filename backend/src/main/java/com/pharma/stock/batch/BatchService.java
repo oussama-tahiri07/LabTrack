@@ -44,6 +44,13 @@ public class BatchService {
     }
 
     @Transactional(readOnly = true)
+    public List<BatchResponse> getExpiredBatchesByArticle(UUID articleId) {
+        return batchRepository.findExpiredBatchesByArticle(articleId).stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
     public List<BatchResponse> getExpiringBatches(int days) {
         LocalDate today = LocalDate.now();
         LocalDate target = today.plusDays(days);
