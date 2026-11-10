@@ -1,0 +1,62 @@
+package com.pharma.stock.movement;
+
+import com.pharma.stock.common.BaseEntity;
+import com.pharma.stock.supplier.Supplier;
+import com.pharma.stock.user.User;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Table(name = "stock_entries")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class StockEntry extends BaseEntity {
+
+    @Column(name = "delivery_note_number", nullable = false, length = 100)
+    private String deliveryNoteNumber;
+
+    @Column(name = "reference", length = 50)
+    private String reference;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "supplier_id", nullable = false)
+    private Supplier supplier;
+
+    @Column(name = "entry_date", nullable = false)
+    @Builder.Default
+    private LocalDateTime entryDate = LocalDateTime.now();
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "created_by", nullable = false)
+    private User createdBy;
+
+    @Column(columnDefinition = "TEXT")
+    private String notes;
+
+    @OneToMany(mappedBy = "stockEntry", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<StockEntryItem> items = new ArrayList<>();
+
+    public void addItem(StockEntryItem item) {
+        items.add(item);
+        item.setStockEntry(this);
+    }
+}

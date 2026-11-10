@@ -1,0 +1,100 @@
+
+# ==============================
+# Java compiled files
+# ==============================
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+
+# ==============================
+# Build directories
+# ==============================
+target/
+build/
+out/
+.gradle/
+.mvn/wrapper/maven-wrapper.jar
+
+# ==============================
+# Logs
+# ==============================
+*.log
+logs/
+spring.log
+
+# ==============================
+# IDE - IntelliJ IDEA
+# ==============================
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# ==============================
+# IDE - Eclipse / STS
+# ==============================
+.classpath
+.project
+.settings/
+.springBeans
+.sts4-cache/
+
+# ==============================
+# IDE - VS Code
+# ==============================
+.vscode/
+
+# ==============================
+# Operating System
+# ==============================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==============================
+# Environment variables & secrets
+# ==============================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+application-local.properties
+application-local.yml
+application-local.yaml
+application*.yml
+
+# ==============================
+# Spring Boot
+# ==============================
+/bin/
+tmp/
+temp/
+
+# ==============================
+# Testing
+# ==============================
+/test-output/
+/surefire-reports/
+/failsafe-reports/
+
+# ==============================
+# Database files
+# ==============================
+*.db
+*.sqlite
+*.sqlite3
+
+# ==============================
+# Docker
+# ==============================
+docker-compose.override.yml
+
+# ==============================
+# Miscellaneous
+# ==============================
+*.swp
+*.swo
+*~

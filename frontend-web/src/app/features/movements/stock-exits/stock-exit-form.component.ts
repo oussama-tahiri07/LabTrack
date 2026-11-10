@@ -1,0 +1,578 @@
+import { Component, OnInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { MovementService } from '../../../core/services/movement.service';
+import { ArticleService } from '../../../core/services/article.service';
+import { BatchService } from '../../../core/services/batch.service';
+import { UserService } from '../../../core/services/user.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { ApprovalService } from '../../../core/services/approval.service';
+import { ToastService } from '../../../core/services/toast.service';
+import { Article } from '../../../core/models/article.model';
+import { Batch } from '../../../core/models/batch.model';
+import { UserResponse, UserSummary } from '../../../core/models/auth.model';
+import { ExitReason, StockExitRequest, StockExitResponse } from '../../../core/models/movement.model';
+import { CodeScannerModalComponent } from '../../../shared/components/code-scanner-modal.component';
+
+@Component({
+  selector: 'app-stock-exit-form',
+  standalone: true,
+  imports: [CommonModule, FormsModule, CodeScannerModalComponent],
+  template: `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Sorties de Stock & Dispensations</h1>
+        <p class="page-subtitle">Dispensations vers les services, analyses contrôle qualité et sorties par lot</p>
+      </div>
+      <button class="btn btn-primary" (click)="showNewExitForm = !showNewExitForm">
+        {{ showNewExitForm ? 'Masquer le Formulaire' : '+ Nouvelle Sortie / Dispensation' }}
+      </button>
+    </div>
+
+    <!-- New Stock Exit Form -->
+    @if (showNewExitForm) {
+      <div class="card exit-card">
+        <div class="flex-between mb-3">
+          <h2 class="card-title">Enregistrer une Sortie de Stock</h2>
+          @if (authService.isAdjoint()) {
+            <span class="badge badge-warning">Workflow Adjoint : Soumis à validation Admin</span>
+          }
+        </div>
+
+        @if (authService.isAdjoint()) {
+          <div class="adjoint-notice-banner mb-4">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <div>
+              <strong>Mode Adjoint :</strong> Cette sortie est enregistrée de manière <strong>temporaire</strong>. Un Administrateur doit la confirmer sous 24 heures. En l'absence de confirmation, la sortie deviendra <strong>invalide et annulée (VOID)</strong> et le stock sera intégralement restitué.
+            </div>
+          </div>
+        }
+
+        <form (ngSubmit)="submitExit()">
+          <div class="grid-3">
+            <div class="form-group">
+              <label class="form-label">Motif de la Sortie *</label>
+              <select class="form-control" [(ngModel)]="request.reason" name="reason" required>
+                @for (r of exitReasons; track r.value) {
+                  <option [value]="r.value">{{ r.label }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Collaborateur / Demandeur *</label>
+              <select class="form-control" [(ngModel)]="request.responsibleEmployeeId" name="responsibleEmployeeId" required>
+                <option value="" disabled>Sélectionner le collaborateur</option>
+                @for (u of users; track u.id) {
+                  <option [value]="u.id">{{ u.fullName }} ({{ formatRole(u.role) }})</option>
+                }
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Référence du Bon de Sortie (Optionnel)</label>
+              <input type="text" class="form-control" [(ngModel)]="request.reference" name="reference" placeholder="Génération automatique si vide" />
+            </div>
+          </div>
+
+          <!-- Article & Batch Selection -->
+          <div class="item-box">
+            <div class="item-box-header">
+              <div class="item-box-title">Article à Sortir & Attribution du Lot</div>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="showScanner = true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
+                Scanner Code-barres / QR
+              </button>
+            </div>
+
+            <div class="grid-3">
+              <div class="form-group">
+                <label class="form-label">Article à Sortir *</label>
+                <select class="form-control" [(ngModel)]="item.articleId" name="articleId" (change)="onArticleChanged()" required>
+                  <option value="" disabled>Sélectionner l'article</option>
+                  @for (a of articles; track a.id) {
+                    <option [value]="a.id">{{ a.name }} ({{ a.articleCode || a.code }}) — Stock: {{ a.currentStock }} {{ a.unitOfMeasure }}</option>
+                  }
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Sélection du Lot</label>
+                <select class="form-control" [(ngModel)]="item.batchId" name="batchId" (change)="onBatchChanged()">
+                  <option value="">(Recommandé) Attribution automatique FEFO (Premier périmé, premier sorti)</option>
+                  @for (b of availableBatches; track b.id) {
+                    <option [value]="b.id">
+                      Lot: {{ b.batchNumber }} (Stock: {{ b.currentStock || b.currentQuantity }} · Pér: {{ b.expiryDate }} · [{{ b.qualityStatus || 'CONFORME' }}])
+                    </option>
+                  }
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Quantité à Sortir *</label>
+                <input
+                  type="number"
+                  step="0.001"
+                  class="form-control"
+                  [(ngModel)]="item.quantity"
+                  name="quantity"
+                  min="0.001"
+                  [max]="maxAvailableQuantity"
+                  required
+                />
+                <div class="stock-indicator-info">
+                  Disponible max: <strong>{{ maxAvailableQuantity }}</strong> {{ selectedArticle?.unitOfMeasure || 'unités' }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Observations / Détails du Service</label>
+            <input type="text" class="form-control" [(ngModel)]="request.notes" name="notes" placeholder="ex: Dispensation au service Médecine Interne / QA" />
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn" [ngClass]="authService.isAdjoint() ? 'btn-primary' : 'btn-danger'" [disabled]="submitting || maxAvailableQuantity <= 0">
+              {{ submitting ? 'Traitement en cours...' : (authService.isAdjoint() ? 'Soumettre pour validation Administrateur (Temporaire)' : 'Valider & Déstocker') }}
+            </button>
+          </div>
+        </form>
+      </div>
+    }
+
+    <!-- Exits History Table -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Historique des Sorties de Stock</h2>
+        <span class="badge badge-warning">{{ exits.length }} sortie(s)</span>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Référence</th>
+              <th>Date & Heure</th>
+              <th>Statut / Contrôle</th>
+              <th>Motif</th>
+              <th>Articles & Lots Sortis</th>
+              <th>Collaborateur Demandeur</th>
+              <th>Enregistré Par</th>
+              <th>Observations</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (loadingExits) {
+              <tr><td colspan="8" class="text-center py-4">Chargement de l'historique des sorties...</td></tr>
+            } @else if (exits.length === 0) {
+              <tr><td colspan="8" class="text-center py-4 text-muted">Aucune sortie de stock enregistrée pour le moment.</td></tr>
+            } @else {
+              @for (exit of exits; track exit.id) {
+                <tr [class.row-temporary]="exit.status === 'PENDING'" [class.row-void]="exit.status === 'VOID' || exit.status === 'REJECTED'">
+                  <td><span class="font-mono font-bold">{{ exit.reference }}</span></td>
+                  <td>{{ exit.exitDate | date:'dd/MM/yyyy HH:mm' }}</td>
+                  <td>
+                    @if (exit.status === 'PENDING') {
+                      <div class="status-action-cell">
+                        <span class="badge badge-warning">TEMPORAIRE (En attente)</span>
+                        @if (authService.isAdmin()) {
+                          <div class="mt-1 flex-gap">
+                            <button class="btn btn-xs btn-primary" (click)="quickApprove(exit)" title="Confirmer définitivement">Valider</button>
+                            <button class="btn btn-xs btn-danger" (click)="quickReject(exit)" title="Refuser et restituer le stock">Void</button>
+                          </div>
+                        }
+                      </div>
+                    } @else if (exit.status === 'VOID' || exit.status === 'REJECTED' || exit.status === 'EXPIRED') {
+                      <span class="badge badge-danger">ANNULÉ (VOID)</span>
+                    } @else {
+                      <span class="badge badge-success">CONFIRMÉ</span>
+                    }
+                  </td>
+                  <td><span class="badge badge-info">{{ exit.reason }}</span></td>
+                  <td>
+                    @for (it of exit.items; track it.id) {
+                      <div class="exit-item-badge">
+                        <strong>{{ it.articleName || it.productName }}</strong> (Lot: {{ it.batchNumber }})
+                        <span class="badge badge-danger ml-2">-{{ it.quantity }}</span>
+                      </div>
+                    }
+                  </td>
+                  <td>{{ exit.responsibleEmployeeName }}</td>
+                  <td>{{ exit.recordedByName }}</td>
+                  <td class="text-muted text-xs">{{ exit.notes || '—' }}</td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    @if (showScanner) {
+      <app-code-scanner-modal
+        (codeScanned)="onCodeScanned($event)"
+        (closed)="showScanner = false"
+      ></app-code-scanner-modal>
+    }
+  `,
+  styles: [`
+    .exit-card {
+      margin-bottom: 24px;
+      border-top: 4px solid var(--danger);
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+    .item-box {
+      background: #f8fafc;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      margin: 16px 0;
+    }
+    .item-box-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .item-box-title {
+      font-size: 0.8125rem;
+      font-weight: 700;
+      color: #b91c1c;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .stock-indicator-info {
+      font-size: 0.8125rem;
+      color: #475569;
+      margin-top: 8px;
+    }
+    .form-actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 16px;
+    }
+    .exit-item-badge {
+      font-size: 0.8125rem;
+      margin-bottom: 4px;
+    }
+    .adjoint-notice-banner {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+      border-radius: 6px;
+      padding: 12px 16px;
+      font-size: 0.8125rem;
+      color: #92400e;
+    }
+    .flex-between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .row-temporary {
+      background-color: #fffbeb !important;
+    }
+    .row-void {
+      opacity: 0.6;
+      background-color: #fef2f2 !important;
+    }
+    .status-action-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .flex-gap {
+      display: flex;
+      gap: 4px;
+    }
+    .btn-xs {
+      padding: 2px 6px;
+      font-size: 0.6875rem;
+      border-radius: 4px;
+    }
+    .font-mono { font-family: monospace; }
+    .font-bold { font-weight: 600; }
+    .text-xs { font-size: 0.75rem; }
+    .text-muted { color: var(--text-muted); }
+    .text-center { text-align: center; }
+    .py-4 { padding-top: 16px; padding-bottom: 16px; }
+    .ml-2 { margin-left: 8px; }
+
+    @media (max-width: 768px) {
+      .grid-2, .grid-3 {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      .item-box {
+        padding: 14px 12px;
+      }
+      .item-box-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .form-actions {
+        flex-direction: column;
+      }
+      .form-actions .btn {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+  `]
+})
+export class StockExitFormComponent implements OnInit {
+  articles: Article[] = [];
+  users: (UserResponse | UserSummary)[] = [];
+  exits: StockExitResponse[] = [];
+  availableBatches: Batch[] = [];
+
+  showNewExitForm = true;
+  showScanner = false;
+  loadingExits = false;
+  submitting = false;
+
+  selectedArticle: Article | null = null;
+  maxAvailableQuantity = 0;
+
+  exitReasons: { value: ExitReason; label: string }[] = [
+    { value: 'DISPENSING', label: 'Dispensation / Distribution aux services' },
+    { value: 'LAB_ANALYSIS', label: 'Contrôle Qualité & Analyse Laboratoire' },
+    { value: 'EXPIRED_DISPOSAL', label: 'Destruction / Rebut de produits périmés' },
+    { value: 'DAMAGED_RETURN', label: 'Retour pour avarie / Non-conformité' },
+    { value: 'INTERNAL_TRANSFER', label: 'Transfert vers entrepôt secondaire' },
+    { value: 'OTHER', label: 'Autre motif interne' }
+  ];
+
+  request: StockExitRequest = {
+    reason: 'DISPENSING',
+    responsibleEmployeeId: '',
+    reference: '',
+    notes: '',
+    items: []
+  };
+
+  item = {
+    articleId: '',
+    batchId: '',
+    quantity: 1
+  };
+
+  constructor(
+    private movementService: MovementService,
+    private articleService: ArticleService,
+    private batchService: BatchService,
+    private userService: UserService,
+    public authService: AuthService,
+    private approvalService: ApprovalService,
+    private toastService: ToastService
+  ) {}
+
+  ngOnInit(): void {
+    this.loadArticles();
+    this.loadUsers();
+    this.loadExits();
+  }
+
+  formatRole(role: string): string {
+    switch (role) {
+      case 'ROLE_SUPER_ADMIN': return 'Super Admin';
+      case 'ROLE_ADMIN': return 'Admin';
+      case 'ROLE_ADJOINT': return 'Adjoint';
+      case 'ROLE_MANAGER': return 'Admin';
+      case 'ROLE_EMPLOYEE': return 'Adjoint';
+      default: return role.replace('ROLE_', '');
+    }
+  }
+
+  loadArticles(): void {
+    this.articleService.getAll(undefined, true).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.articles = res.data;
+          if (this.articles.length > 0) {
+            this.item.articleId = this.articles[0].id;
+            this.onArticleChanged();
+          }
+        }
+      }
+    });
+  }
+
+  loadUsers(): void {
+    this.userService.getCollaborators().subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.users = res.data;
+          const me = this.authService.getUser();
+          const found = this.users.find((u) => u.id === me?.id);
+          this.request.responsibleEmployeeId = found ? found.id : (this.users[0]?.id || '');
+        }
+      },
+      error: () => {
+        const me = this.authService.getUser();
+        if (me) {
+          this.users = [me];
+          this.request.responsibleEmployeeId = me.id;
+        }
+      }
+    });
+  }
+
+  loadExits(): void {
+    this.loadingExits = true;
+    this.movementService.getAllExits().subscribe({
+      next: (res) => {
+        this.loadingExits = false;
+        if (res.success) this.exits = res.data;
+      },
+      error: () => { this.loadingExits = false; }
+    });
+  }
+
+  onArticleChanged(): void {
+    this.selectedArticle = this.articles.find((a) => a.id === this.item.articleId) || null;
+    this.item.batchId = '';
+
+    if (this.selectedArticle) {
+      this.maxAvailableQuantity = this.selectedArticle.currentStock;
+      this.batchService.getFefoBatches(this.selectedArticle.id).subscribe({
+        next: (res) => {
+          if (res.success) this.availableBatches = res.data;
+        }
+      });
+    } else {
+      this.maxAvailableQuantity = 0;
+      this.availableBatches = [];
+    }
+  }
+
+  onCodeScanned(scannedCode: string): void {
+    this.showScanner = false;
+    const found = this.articles.find(
+      (a) => (a.articleCode || a.code || '').toLowerCase() === scannedCode.trim().toLowerCase()
+    );
+    if (found) {
+      this.item.articleId = found.id;
+      this.onArticleChanged();
+      this.toastService.info(`Article "${found.name}" scanné et sélectionné.`);
+    } else {
+      this.toastService.warning(`Article avec le code '${scannedCode}' non trouvé dans le catalogue.`);
+    }
+  }
+
+  onBatchChanged(): void {
+    if (this.item.batchId) {
+      const selectedBatch = this.availableBatches.find((b) => b.id === this.item.batchId);
+      this.maxAvailableQuantity = selectedBatch ? (selectedBatch.currentStock ?? selectedBatch.currentQuantity) : 0;
+    } else if (this.selectedArticle) {
+      this.maxAvailableQuantity = this.selectedArticle.currentStock;
+    }
+  }
+
+  submitExit(): void {
+    if (!this.request.responsibleEmployeeId || !this.item.articleId || this.item.quantity <= 0) {
+      this.toastService.warning('Veuillez remplir tous les champs obligatoires.');
+      return;
+    }
+
+    if (this.item.quantity > this.maxAvailableQuantity) {
+      this.toastService.error(`La quantité demandée (${this.item.quantity}) dépasse le stock disponible (${this.maxAvailableQuantity}).`);
+      return;
+    }
+
+    this.submitting = true;
+    const payload: StockExitRequest = {
+      reason: this.request.reason,
+      responsibleEmployeeId: this.request.responsibleEmployeeId,
+      reference: this.request.reference || undefined,
+      notes: this.request.notes,
+      items: [
+        {
+          articleId: this.item.articleId,
+          productId: this.item.articleId,
+          batchId: this.item.batchId || undefined,
+          quantity: this.item.quantity
+        }
+      ]
+    };
+
+    this.movementService.createExit(payload).subscribe({
+      next: (res) => {
+        this.submitting = false;
+        if (res.success) {
+          const isTemp = res.data.isTemporary || res.data.status === 'PENDING';
+          if (isTemp) {
+            this.toastService.warning(`Sortie ${res.data.reference} créée à titre TEMPORAIRE (soumise à confirmation Admin).`);
+          } else {
+            this.toastService.success(`Sortie de stock ${res.data.reference} confirmée et décaissée avec succès !`);
+          }
+          this.request.reference = '';
+          this.request.notes = '';
+          this.loadArticles();
+          this.loadExits();
+        }
+      },
+      error: (err) => {
+        this.submitting = false;
+        this.toastService.error(err.error?.message || 'Erreur lors de la sortie de stock');
+      }
+    });
+  }
+
+  quickApprove(exit: StockExitResponse): void {
+    if (confirm(`Confirmer définitivement la sortie de stock ${exit.reference} ?`)) {
+      this.approvalService.getAll().subscribe({
+        next: (res) => {
+          if (res.success) {
+            const req = res.data.find(r => r.entityId === exit.id && r.status === 'PENDING');
+            if (req) {
+              this.approvalService.approve(req.id, 'Confirmé via journal de sorties').subscribe({
+                next: () => {
+                  this.toastService.success(`Sortie ${exit.reference} confirmée définitivement.`);
+                  this.loadExits();
+                  this.loadArticles();
+                },
+                error: (err) => this.toastService.error(err.error?.message || 'Erreur lors de la validation')
+              });
+            } else {
+              this.toastService.warning('Demande d\'approbation correspondante non trouvée');
+            }
+          }
+        }
+      });
+    }
+  }
+
+  quickReject(exit: StockExitResponse): void {
+    const reason = prompt(`Motif de refus / annulation pour ${exit.reference} :`);
+    if (reason !== null) {
+      this.approvalService.getAll().subscribe({
+        next: (res) => {
+          if (res.success) {
+            const req = res.data.find(r => r.entityId === exit.id && r.status === 'PENDING');
+            if (req) {
+              this.approvalService.reject(req.id, reason || 'Rejeté par Admin').subscribe({
+                next: () => {
+                  this.toastService.warning(`Sortie ${exit.reference} annulée (Void).`);
+                  this.loadExits();
+                  this.loadArticles();
+                },
+                error: (err) => this.toastService.error(err.error?.message || 'Erreur lors du rejet')
+              });
+            } else {
+              this.toastService.warning('Demande d\'approbation correspondante non trouvée');
+            }
+          }
+        }
+      });
+    }
+  }
+}
