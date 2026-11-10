@@ -74,6 +74,27 @@ public class BatchService {
         return mapToResponse(batchRepository.save(batch));
     }
 
+    @Transactional
+    public BatchResponse updateBatchStatus(UUID id, String status) {
+        Batch batch = batchRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Batch", "id", id));
+        String cleanStatus = status != null ? status.trim().toUpperCase() : "ACTIVE";
+        batch.setStatus(cleanStatus);
+
+        if ("QUARANTINE".equalsIgnoreCase(cleanStatus)) {
+            batch.setQualityStatus("QUARANTAINE");
+            batch.setActive(false);
+        } else if ("RECALLED".equalsIgnoreCase(cleanStatus) || "EXPIRED".equalsIgnoreCase(cleanStatus) || "EXHAUSTED".equalsIgnoreCase(cleanStatus)) {
+            batch.setActive(false);
+        } else if ("ACTIVE".equalsIgnoreCase(cleanStatus)) {
+            batch.setActive(true);
+            if ("QUARANTAINE".equalsIgnoreCase(batch.getQualityStatus()) || "REJETE".equalsIgnoreCase(batch.getQualityStatus())) {
+                batch.setQualityStatus("CONFORME");
+            }
+        }
+        return mapToResponse(batchRepository.save(batch));
+    }
+
     public BatchResponse mapToResponse(Batch b) {
         LocalDate now = LocalDate.now();
         long daysUntilExpiry = b.getExpiryDate() != null ? ChronoUnit.DAYS.between(now, b.getExpiryDate()) : 0;
@@ -83,6 +104,12 @@ public class BatchService {
         String artCode = art != null ? art.getArticleCode() : "N/A";
         String artName = art != null ? art.getName() : "Article inconnu";
         String famName = (art != null && art.getFamily() != null) ? art.getFamily().getName() : null;
+
+        int initQty = b.getInitialQuantity() != null && b.getInitialQuantity() > 0
+                ? b.getInitialQuantity()
+                : (currentStock != null ? currentStock.intValue() : 0);
+
+        String batchStatus = b.getStatus() != null ? b.getStatus() : "ACTIVE";
 
         return BatchResponse.builder()
                 .id(b.getId())
@@ -98,6 +125,9 @@ public class BatchService {
                 .manufacturingDate(b.getManufacturingDate())
                 .expiryDate(b.getExpiryDate())
                 .qualityStatus(b.getQualityStatus())
+                .status(batchStatus)
+                .initialQuantity(initQty)
+                .storageLocation("Zone Principale")
                 .currentStock(currentStock != null ? currentStock : BigDecimal.ZERO)
                 .currentQuantity(currentStock != null ? currentStock.intValue() : 0)
                 .expired(b.isExpired())

@@ -30,6 +30,9 @@ public class BatchResponse {
     private LocalDate manufacturingDate;
     private LocalDate expiryDate;
     private String qualityStatus;
+    private String status;
+    private Integer initialQuantity;
+    private String storageLocation;
     private BigDecimal currentStock;
     private int currentQuantity; // integer alias
 

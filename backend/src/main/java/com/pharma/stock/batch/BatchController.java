@@ -62,11 +62,29 @@ public class BatchController {
     }
 
     @PatchMapping("/{id}/quality-status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
     @Operation(summary = "Update batch quality status (CONFORME, QUARANTAINE, REJETE, etc.)")
     public ResponseEntity<ApiResponse<BatchResponse>> updateQualityStatus(
             @PathVariable UUID id,
             @RequestParam String status) {
         return ResponseEntity.ok(ApiResponse.ok("Batch quality status updated", batchService.updateBatchQualityStatus(id, status)));
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Update batch lifecycle status (ACTIVE, QUARANTINE, RECALLED, EXPIRED, EXHAUSTED)")
+    public ResponseEntity<ApiResponse<BatchResponse>> updateStatus(
+            @PathVariable UUID id,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) com.pharma.stock.batch.dto.BatchStatusUpdateRequest request,
+            @RequestParam(required = false) String status) {
+        String newStatus;
+        if (request != null && request.getStatus() != null) {
+            newStatus = request.getStatus().name();
+        } else if (status != null && !status.isBlank()) {
+            newStatus = status;
+        } else {
+            newStatus = "ACTIVE";
+        }
+        return ResponseEntity.ok(ApiResponse.ok("Batch status updated", batchService.updateBatchStatus(id, newStatus)));
     }
 }
