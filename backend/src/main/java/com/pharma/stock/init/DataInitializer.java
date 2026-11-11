@@ -134,6 +134,14 @@ public class DataInitializer implements CommandLineRunner {
                     BEGIN UPDATE articles SET default_picking_strategy = 'FEFO' WHERE default_picking_strategy IS NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
 
                     BEGIN ALTER TABLE stock_entries ALTER COLUMN recorded_by DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'APPROVED'; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS is_temporary BOOLEAN DEFAULT false; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS reviewed_by UUID; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN UPDATE stock_entries SET status = 'APPROVED' WHERE status IS NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN UPDATE stock_entries SET is_temporary = false WHERE is_temporary IS NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+
                     BEGIN ALTER TABLE stock_exits ALTER COLUMN recorded_by DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
                     BEGIN ALTER TABLE stock_exits ALTER COLUMN responsible_employee_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
 

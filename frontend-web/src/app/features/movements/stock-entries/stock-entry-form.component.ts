@@ -270,19 +270,20 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
               <th>Articles & Lots Reçus</th>
               <th>Emplacement</th>
               <th>Enregistré Par</th>
+              <th>Statut</th>
               <th>Observations</th>
             </tr>
           </thead>
           <tbody>
             @if (loadingEntries) {
               <tr>
-                <td colspan="7" class="text-center py-4">
+                <td colspan="8" class="text-center py-4">
                   Chargement de l'historique des réceptions...
                 </td>
               </tr>
             } @else if (entries.length === 0) {
               <tr>
-                <td colspan="7" class="text-center py-4 text-muted">
+                <td colspan="8" class="text-center py-4 text-muted">
                   Aucune réception enregistrée pour le moment.
                 </td>
               </tr>
@@ -325,6 +326,15 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
                     }
                   </td>
                   <td>{{ entry.recordedByName }}</td>
+                  <td>
+                    @if (entry.status === 'PENDING' || entry.isTemporary) {
+                      <span class="badge badge-warning">En attente (24h)</span>
+                    } @else if (entry.status === 'VOID') {
+                      <span class="badge badge-danger">Annulée (Void)</span>
+                    } @else {
+                      <span class="badge badge-success">Validée</span>
+                    }
+                  </td>
                   <td class="text-muted text-xs">{{ entry.notes || '—' }}</td>
                 </tr>
               }
@@ -629,9 +639,16 @@ export class StockEntryFormComponent implements OnInit {
       next: (res) => {
         this.submitting = false;
         if (res.success) {
-          this.toastService.success(
-            `Réception BL ${res.data.deliveryNoteNumber || res.data.reference} enregistrée avec succès !`,
-          );
+          const isTemp = res.data.isTemporary || res.data.status === 'PENDING';
+          if (isTemp) {
+            this.toastService.warning(
+              `Réception BL ${res.data.deliveryNoteNumber || res.data.reference} créée à titre TEMPORAIRE (soumise à confirmation Admin sous 24h).`,
+            );
+          } else {
+            this.toastService.success(
+              `Réception BL ${res.data.deliveryNoteNumber || res.data.reference} enregistrée avec succès !`,
+            );
+          }
           this.request.deliveryNoteNumber = '';
           this.request.notes = '';
           this.item.batchNumber = '';

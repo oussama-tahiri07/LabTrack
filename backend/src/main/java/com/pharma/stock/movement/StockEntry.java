@@ -1,11 +1,14 @@
 package com.pharma.stock.movement;
 
+import com.pharma.stock.approval.ApprovalStatus;
 import com.pharma.stock.common.BaseEntity;
 import com.pharma.stock.supplier.Supplier;
 import com.pharma.stock.user.User;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -35,6 +38,25 @@ public class StockEntry extends BaseEntity {
 
     @Column(name = "reference", length = 50)
     private String reference;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", length = 30)
+    @Builder.Default
+    private ApprovalStatus status = ApprovalStatus.APPROVED;
+
+    @Column(name = "is_temporary")
+    @Builder.Default
+    private boolean isTemporary = false;
+
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "reviewed_by")
+    private User reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "supplier_id", nullable = false)

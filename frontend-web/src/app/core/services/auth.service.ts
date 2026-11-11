@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
 import { AuthResponse, LoginRequest, Role, UserSummary } from '../models/auth.model';
 import { Router } from '@angular/router';
+import { ToastService } from './toast.service';
 
 @Injectable({
   providedIn: 'root'
@@ -16,10 +17,16 @@ export class AuthService {
 
   currentUserSignal = signal<UserSummary | null>(this.getStoredUser());
   private heartbeatInterval: any;
+  private autoLogoutTimer: any;
 
-  constructor(private http: HttpClient, private router: Router) {
+  constructor(
+    private http: HttpClient,
+    private router: Router,
+    private toastService: ToastService
+  ) {
     if (this.isAuthenticated()) {
       this.startHeartbeat();
+      this.scheduleAutoLogout();
     }
   }
 
@@ -31,14 +38,18 @@ export class AuthService {
           localStorage.setItem(this.USER_KEY, JSON.stringify(res.data.user));
           this.currentUserSignal.set(res.data.user);
           this.startHeartbeat();
+          this.scheduleAutoLogout();
         }
       })
     );
   }
 
-  logout(): void {
+  logout(isExpired: boolean = false): void {
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval);
+    }
+    if (this.autoLogoutTimer) {
+      clearTimeout(this.autoLogoutTimer);
     }
     // Inform backend to mark user offline immediately
     this.http.post(`${environment.apiUrl}/users/logout`, {}).subscribe({ error: () => {} });
@@ -46,7 +57,55 @@ export class AuthService {
     localStorage.removeItem(this.TOKEN_KEY);
     localStorage.removeItem(this.USER_KEY);
     this.currentUserSignal.set(null);
+
+    if (isExpired) {
+      this.toastService.warning(
+        'Votre session a expiré pour des raisons de sécurité. Veuillez vous reconnecter.',
+        'Session Expirée'
+      );
+    }
+
     this.router.navigate(['/login']);
+  }
+
+  private scheduleAutoLogout(): void {
+    if (this.autoLogoutTimer) clearTimeout(this.autoLogoutTimer);
+    const remainingMs = this.getTokenRemainingTimeMs();
+    if (remainingMs > 0) {
+      this.autoLogoutTimer = setTimeout(() => {
+        this.logout(true);
+      }, remainingMs);
+    }
+  }
+
+  isTokenExpired(token?: string | null): boolean {
+    const t = token || this.getToken();
+    if (!t) return true;
+    try {
+      const parts = t.split('.');
+      if (parts.length !== 3) return true;
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(decodeURIComponent(escape(atob(base64))));
+      if (!payload.exp) return false;
+      return payload.exp * 1000 <= Date.now();
+    } catch {
+      return true;
+    }
+  }
+
+  getTokenRemainingTimeMs(): number {
+    const token = this.getToken();
+    if (!token) return 0;
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) return 0;
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(decodeURIComponent(escape(atob(base64))));
+      if (!payload.exp) return 0;
+      return Math.max(0, payload.exp * 1000 - Date.now());
+    } catch {
+      return 0;
+    }
   }
 
   private startHeartbeat(): void {
@@ -70,7 +129,13 @@ export class AuthService {
   }
 
   isAuthenticated(): boolean {
-    return !!this.getToken();
+    const token = this.getToken();
+    if (!token) return false;
+    if (this.isTokenExpired(token)) {
+      this.logout(true);
+      return false;
+    }
+    return true;
   }
 
   getUser(): UserSummary | null {

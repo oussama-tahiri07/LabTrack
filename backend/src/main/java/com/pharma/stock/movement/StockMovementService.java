@@ -316,11 +316,18 @@ public class StockMovementService {
                 ? request.getReference().trim().toUpperCase()
                 : deliveryNote;
 
+        boolean isAdjoint = currentUser.getRole() == Role.ROLE_ADJOINT || currentUser.getRole() == Role.ROLE_EMPLOYEE;
+        LocalDateTime expiresAt = isAdjoint ? LocalDateTime.now().plusHours(24) : null;
+        ApprovalStatus initialStatus = isAdjoint ? ApprovalStatus.PENDING : ApprovalStatus.APPROVED;
+
         StockEntry entry = StockEntry.builder()
                 .deliveryNoteNumber(deliveryNote)
                 .reference(reference)
                 .supplier(supplier)
                 .entryDate(request.getEntryDate() != null ? request.getEntryDate() : LocalDateTime.now())
+                .status(initialStatus)
+                .isTemporary(isAdjoint)
+                .expiresAt(expiresAt)
                 .createdBy(currentUser)
                 .recordedBy(currentUser)
                 .notes(request.getNotes())
@@ -398,6 +405,23 @@ public class StockMovementService {
         }
 
         StockEntry savedEntry = stockEntryRepository.save(entry);
+
+        if (isAdjoint) {
+            ApprovalRequest approvalReq = ApprovalRequest.builder()
+                    .requestType(ApprovalRequestType.STOCK_ENTRY)
+                    .title("Réception de stock temporaire (BL) #" + savedEntry.getDeliveryNoteNumber())
+                    .description(String.format("Réception de %d article(s) - BL: %s - Fournisseur: %s (Adjoint: %s)",
+                            savedEntry.getItems().size(), savedEntry.getDeliveryNoteNumber(), supplier.getName(), currentUser.getFullName()))
+                    .entityType("StockEntry")
+                    .entityId(savedEntry.getId())
+                    .status(ApprovalStatus.PENDING)
+                    .requestedBy(currentUser)
+                    .requestedAt(LocalDateTime.now())
+                    .expiresAt(savedEntry.getExpiresAt())
+                    .build();
+            approvalRequestRepository.save(approvalReq);
+        }
+
         return mapToEntryResponse(savedEntry);
     }
 
@@ -677,6 +701,107 @@ public class StockMovementService {
         stockExitRepository.save(exit);
     }
 
+    @Transactional
+    public void confirmTemporaryEntry(UUID entryId, User adminUser, String notes) {
+        StockEntry entry = stockEntryRepository.findById(entryId)
+                .orElseThrow(() -> new ResourceNotFoundException("StockEntry", "id", entryId));
+
+        if (entry.getStatus() != ApprovalStatus.PENDING) {
+            return;
+        }
+
+        entry.setStatus(ApprovalStatus.APPROVED);
+        entry.setTemporary(false);
+        entry.setReviewedBy(adminUser);
+        entry.setReviewedAt(LocalDateTime.now());
+        if (notes != null && !notes.isBlank()) {
+            entry.setNotes((entry.getNotes() != null ? entry.getNotes() + " | " : "") + "[Validé par " + adminUser.getFullName() + ": " + notes + "]");
+        }
+        stockEntryRepository.save(entry);
+    }
+
+    @Transactional
+    public void voidTemporaryEntry(UUID entryId, User reviewer, String reason) {
+        StockEntry entry = stockEntryRepository.findById(entryId)
+                .orElseThrow(() -> new ResourceNotFoundException("StockEntry", "id", entryId));
+
+        if (entry.getStatus() != ApprovalStatus.PENDING) {
+            return;
+        }
+
+        // Deduct provisionally added stock from StockBalance
+        for (StockEntryItem item : entry.getItems()) {
+            if (item.getBatch() != null && item.getWarehouseRow() != null) {
+                StockBalance balance = stockBalanceRepository
+                        .findByBatchIdAndWarehouseRowId(item.getBatch().getId(), item.getWarehouseRow().getId())
+                        .orElse(null);
+
+                if (balance != null) {
+                    BigDecimal newQty = balance.getQuantity().subtract(item.getQuantity());
+                    balance.setQuantity(newQty.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : newQty);
+                    balance.setUpdatedAt(LocalDateTime.now());
+                    stockBalanceRepository.save(balance);
+                }
+
+                Batch batch = item.getBatch();
+                if (batch != null && batch.getCurrentQuantity() != null) {
+                    int newCurrent = Math.max(0, batch.getCurrentQuantity() - item.getQuantity().intValue());
+                    batch.setCurrentQuantity(newCurrent);
+                    batchRepository.save(batch);
+                }
+            }
+        }
+
+        entry.setStatus(ApprovalStatus.VOID);
+        entry.setTemporary(false);
+        entry.setReviewedBy(reviewer);
+        entry.setReviewedAt(LocalDateTime.now());
+        entry.setNotes((entry.getNotes() != null ? entry.getNotes() + " | " : "") + "[ANNULÉ / VOID: " + reason + "]");
+        stockEntryRepository.save(entry);
+    }
+
+    @Transactional
+    public void reExecuteVoidedEntry(UUID entryId, User superAdmin, String notes) {
+        StockEntry entry = stockEntryRepository.findById(entryId)
+                .orElseThrow(() -> new ResourceNotFoundException("StockEntry", "id", entryId));
+
+        // Re-add quantities to StockBalance
+        for (StockEntryItem item : entry.getItems()) {
+            if (item.getBatch() != null && item.getWarehouseRow() != null) {
+                StockBalance balance = stockBalanceRepository
+                        .findByBatchIdAndWarehouseRowId(item.getBatch().getId(), item.getWarehouseRow().getId())
+                        .orElse(null);
+
+                if (balance != null) {
+                    balance.setQuantity(balance.getQuantity().add(item.getQuantity()));
+                    balance.setUpdatedAt(LocalDateTime.now());
+                    stockBalanceRepository.save(balance);
+                } else {
+                    StockBalance newBalance = StockBalance.builder()
+                            .batch(item.getBatch())
+                            .warehouseRow(item.getWarehouseRow())
+                            .quantity(item.getQuantity())
+                            .updatedAt(LocalDateTime.now())
+                            .build();
+                    stockBalanceRepository.save(newBalance);
+                }
+
+                Batch batch = item.getBatch();
+                if (batch != null && batch.getCurrentQuantity() != null) {
+                    batch.setCurrentQuantity(batch.getCurrentQuantity() + item.getQuantity().intValue());
+                    batchRepository.save(batch);
+                }
+            }
+        }
+
+        entry.setStatus(ApprovalStatus.APPROVED);
+        entry.setTemporary(false);
+        entry.setReviewedBy(superAdmin);
+        entry.setReviewedAt(LocalDateTime.now());
+        entry.setNotes((entry.getNotes() != null ? entry.getNotes() + " | " : "") + "[RÉ-ACCEPTÉ APRÈS EXPIRATION par Super Admin (" + superAdmin.getFullName() + "): " + notes + "]");
+        stockEntryRepository.save(entry);
+    }
+
     @Transactional(readOnly = true)
     public List<StockEntryResponse> getAllEntries() {
         return stockEntryRepository.findAll().stream()
@@ -802,6 +927,11 @@ public class StockMovementService {
                 .supplierCode(entry.getSupplier().getCode())
                 .supplierName(entry.getSupplier().getName())
                 .entryDate(entry.getEntryDate())
+                .status(entry.getStatus())
+                .isTemporary(entry.isTemporary())
+                .expiresAt(entry.getExpiresAt())
+                .reviewedByName(entry.getReviewedBy() != null ? entry.getReviewedBy().getFullName() : null)
+                .reviewedAt(entry.getReviewedAt())
                 .recordedByUsername(entry.getCreatedBy().getUsername())
                 .recordedByName(entry.getCreatedBy().getFullName())
                 .notes(entry.getNotes())

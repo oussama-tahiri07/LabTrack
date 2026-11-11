@@ -60,6 +60,11 @@ export interface StockEntryResponse {
   supplierCode: string;
   supplierName: string;
   entryDate: string;
+  status?: string;
+  isTemporary?: boolean;
+  expiresAt?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
   recordedByUsername: string;
   recordedByName: string;
   notes?: string;

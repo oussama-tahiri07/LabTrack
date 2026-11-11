@@ -10,7 +10,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((error) => {
       // Déconnexion uniquement si non authentifié ou session expirée (401)
       if (error.status === 401 && !req.url.includes('/auth/login')) {
-        authService.logout();
+        authService.logout(true);
       }
       return throwError(() => error);
     })

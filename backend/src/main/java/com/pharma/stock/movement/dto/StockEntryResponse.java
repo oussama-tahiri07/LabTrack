@@ -1,5 +1,6 @@
 package com.pharma.stock.movement.dto;
 
+import com.pharma.stock.approval.ApprovalStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -23,6 +24,11 @@ public class StockEntryResponse {
     private String supplierCode;
     private String supplierName;
     private LocalDateTime entryDate;
+    private ApprovalStatus status;
+    private boolean isTemporary;
+    private LocalDateTime expiresAt;
+    private String reviewedByName;
+    private LocalDateTime reviewedAt;
     private String recordedByUsername;
     private String recordedByName;
     private String notes;

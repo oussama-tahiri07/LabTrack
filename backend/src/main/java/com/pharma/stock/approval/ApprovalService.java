@@ -134,6 +134,8 @@ public class ApprovalService {
         // Execute permanent confirmation based on request type
         if (req.getRequestType() == ApprovalRequestType.STOCK_EXIT && req.getEntityId() != null) {
             stockMovementService.confirmTemporaryExit(req.getEntityId(), admin, notes);
+        } else if (req.getRequestType() == ApprovalRequestType.STOCK_ENTRY && req.getEntityId() != null) {
+            stockMovementService.confirmTemporaryEntry(req.getEntityId(), admin, notes);
         }
 
         req.setStatus(ApprovalStatus.APPROVED);
@@ -194,9 +196,11 @@ public class ApprovalService {
                 ? reviewReq.getNotes()
                 : "Ré-acceptation exceptionnelle par le Super Administrateur";
 
-        // Re-execute action if stock exit
+        // Re-execute action if stock exit or entry
         if (req.getRequestType() == ApprovalRequestType.STOCK_EXIT && req.getEntityId() != null) {
             stockMovementService.reExecuteVoidedExit(req.getEntityId(), superAdmin, notes);
+        } else if (req.getRequestType() == ApprovalRequestType.STOCK_ENTRY && req.getEntityId() != null) {
+            stockMovementService.reExecuteVoidedEntry(req.getEntityId(), superAdmin, notes);
         }
 
         req.setStatus(ApprovalStatus.APPROVED);
@@ -230,6 +234,8 @@ public class ApprovalService {
     private void voidRequest(ApprovalRequest req, String reason) {
         if (req.getRequestType() == ApprovalRequestType.STOCK_EXIT && req.getEntityId() != null) {
             stockMovementService.voidTemporaryExit(req.getEntityId(), req.getReviewedBy(), reason);
+        } else if (req.getRequestType() == ApprovalRequestType.STOCK_ENTRY && req.getEntityId() != null) {
+            stockMovementService.voidTemporaryEntry(req.getEntityId(), req.getReviewedBy(), reason);
         }
     }
 }

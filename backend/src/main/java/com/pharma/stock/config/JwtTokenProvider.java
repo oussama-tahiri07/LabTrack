@@ -53,7 +53,7 @@ public class JwtTokenProvider {
 
     public String getUsernameFromJwt(String token) {
         Claims claims = Jwts.parser()
-                .clockSkewSeconds(31536000L) // 1 year tolerance for system clock / timezone disparity
+                .clockSkewSeconds(60L) // 60 seconds tolerance for slight system clock disparity
                 .verifyWith(getSigningKey())
                 .build()
                 .parseSignedClaims(token)
@@ -65,11 +65,13 @@ public class JwtTokenProvider {
     public boolean validateToken(String authToken) {
         try {
             Jwts.parser()
-                    .clockSkewSeconds(31536000L) // 1 year tolerance for system clock / timezone disparity
+                    .clockSkewSeconds(60L) // 60 seconds tolerance for slight system clock disparity
                     .verifyWith(getSigningKey())
                     .build()
                     .parseSignedClaims(authToken);
             return true;
+        } catch (io.jsonwebtoken.ExpiredJwtException ex) {
+            log.warn("JWT token has expired: {}", ex.getMessage());
         } catch (JwtException | IllegalArgumentException ex) {
             log.error("Invalid JWT token: {}", ex.getMessage());
         }
