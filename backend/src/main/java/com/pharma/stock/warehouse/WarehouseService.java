@@ -53,14 +53,29 @@ public class WarehouseService {
                 .collect(Collectors.toList());
     }
 
+    public static String generateCodeFromName(String name) {
+        if (name == null || name.isBlank()) return "ENTRP";
+        String normalized = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String first5 = normalized.length() <= 5 ? normalized : normalized.substring(0, 5);
+        return first5.toUpperCase().replace(' ', '-');
+    }
+
     @Transactional
     public WarehouseDto createWarehouse(WarehouseDto dto) {
-        if (warehouseRepository.existsByCode(dto.getCode())) {
-            throw new ApiException("Warehouse code already exists: " + dto.getCode());
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
+        }
+
+        if (warehouseRepository.existsByCode(code)) {
+            throw new ApiException("Warehouse code already exists: " + code);
         }
 
         Warehouse warehouse = Warehouse.builder()
-                .code(dto.getCode().toUpperCase().trim())
+                .code(code)
                 .name(dto.getName())
                 .location(dto.getLocation())
                 .description(dto.getDescription())
@@ -71,9 +86,9 @@ public class WarehouseService {
             for (String rowName : dto.getRows()) {
                 if (rowName != null && !rowName.trim().isEmpty()) {
                     String cleanName = rowName.trim();
-                    String code = cleanName.replaceAll("\\s+", "-").toUpperCase();
+                    String rowCode = cleanName.replaceAll("\\s+", "-").toUpperCase();
                     WarehouseRow row = WarehouseRow.builder()
-                            .rowCode(code)
+                            .rowCode(rowCode)
                             .rowName(cleanName)
                             .active(true)
                             .build();
@@ -90,11 +105,18 @@ public class WarehouseService {
         Warehouse warehouse = warehouseRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Warehouse / Entrepôt", "id", id));
 
-        if (!warehouse.getCode().equalsIgnoreCase(dto.getCode()) && warehouseRepository.existsByCode(dto.getCode())) {
-            throw new ApiException("Warehouse code already exists: " + dto.getCode());
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
         }
 
-        warehouse.setCode(dto.getCode().toUpperCase().trim());
+        if (!warehouse.getCode().equalsIgnoreCase(code) && warehouseRepository.existsByCode(code)) {
+            throw new ApiException("Warehouse code already exists: " + code);
+        }
+
+        warehouse.setCode(code);
         warehouse.setName(dto.getName());
         warehouse.setLocation(dto.getLocation());
         warehouse.setDescription(dto.getDescription());

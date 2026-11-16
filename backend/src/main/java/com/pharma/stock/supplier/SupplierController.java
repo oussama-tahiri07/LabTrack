@@ -45,8 +45,8 @@ public class SupplierController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
-    @Operation(summary = "Create a new supplier (Admin/Manager)")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ADJOINT')")
+    @Operation(summary = "Create a new supplier (Admin/Manager/Adjoint)")
     public ResponseEntity<ApiResponse<SupplierDto>> createSupplier(@Valid @RequestBody SupplierDto dto) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Supplier created successfully", supplierService.createSupplier(dto)));

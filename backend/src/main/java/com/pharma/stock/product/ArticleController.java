@@ -54,8 +54,8 @@ public class ArticleController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
-    @Operation(summary = "Register a new pharmaceutical article (Admin/Manager)")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ADJOINT')")
+    @Operation(summary = "Register a new pharmaceutical article (Admin/Manager/Adjoint)")
     public ResponseEntity<ApiResponse<ArticleResponse>> createArticle(@Valid @RequestBody ArticleRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Article registered successfully", articleService.createArticle(request)));

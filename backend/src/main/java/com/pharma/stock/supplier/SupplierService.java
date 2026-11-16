@@ -40,14 +40,29 @@ public class SupplierService {
         return mapToDto(supplier);
     }
 
+    public static String generateCodeFromName(String name) {
+        if (name == null || name.isBlank()) return "FOURN";
+        String normalized = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String first5 = normalized.length() <= 5 ? normalized : normalized.substring(0, 5);
+        return first5.toUpperCase().replace(' ', '-');
+    }
+
     @Transactional
     public SupplierDto createSupplier(SupplierDto dto) {
-        if (supplierRepository.existsByCode(dto.getCode())) {
-            throw new ApiException("Supplier code already exists: " + dto.getCode());
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
+        }
+
+        if (supplierRepository.existsByCode(code)) {
+            throw new ApiException("Supplier code already exists: " + code);
         }
 
         Supplier supplier = Supplier.builder()
-                .code(dto.getCode().toUpperCase().trim())
+                .code(code)
                 .name(dto.getName())
                 .contactPerson(dto.getContactPerson())
                 .email(dto.getEmail())
@@ -65,11 +80,18 @@ public class SupplierService {
         Supplier supplier = supplierRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier", "id", id));
 
-        if (!supplier.getCode().equalsIgnoreCase(dto.getCode()) && supplierRepository.existsByCode(dto.getCode())) {
-            throw new ApiException("Supplier code already exists: " + dto.getCode());
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
         }
 
-        supplier.setCode(dto.getCode().toUpperCase().trim());
+        if (!supplier.getCode().equalsIgnoreCase(code) && supplierRepository.existsByCode(code)) {
+            throw new ApiException("Supplier code already exists: " + code);
+        }
+
+        supplier.setCode(code);
         supplier.setName(dto.getName());
         supplier.setContactPerson(dto.getContactPerson());
         supplier.setEmail(dto.getEmail());
@@ -88,9 +110,9 @@ public class SupplierService {
         Supplier supplier = supplierRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier", "id", id));
 
-        if (stockEntryRepository.existsBySupplierId(id)) {
-            throw new ApiException("Impossible de supprimer le fournisseur '" + supplier.getName() + "' car des réceptions de stock (BL) lui sont associées dans le registre de traçabilité. Vous pouvez désactiver ce fournisseur à la place.");
-        }
+        // Detach existing BLs (stock entries) so that they are NOT deleted and the supplier reference is safely unlinked
+        // while permanently preserving the supplier's name and code snapshots on the historical records
+        stockEntryRepository.detachSupplierFromEntries(id, supplier.getName(), supplier.getCode());
 
         supplierRepository.delete(supplier);
     }

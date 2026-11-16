@@ -59,8 +59,14 @@ public class StockEntry extends BaseEntity {
     private LocalDateTime reviewedAt;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "supplier_id", nullable = false)
+    @JoinColumn(name = "supplier_id")
     private Supplier supplier;
+
+    @Column(name = "supplier_name", length = 150)
+    private String supplierName;
+
+    @Column(name = "supplier_code", length = 50)
+    private String supplierCode;
 
     @Column(name = "entry_date", nullable = false)
     @Builder.Default

@@ -134,6 +134,15 @@ public class DataInitializer implements CommandLineRunner {
                     BEGIN UPDATE articles SET default_picking_strategy = 'FEFO' WHERE default_picking_strategy IS NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
 
                     BEGIN ALTER TABLE stock_entries ALTER COLUMN recorded_by DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ALTER COLUMN supplier_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS supplier_name VARCHAR(150); EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS supplier_code VARCHAR(50); EXCEPTION WHEN OTHERS THEN NULL; END;
+                    BEGIN 
+                        UPDATE stock_entries se 
+                        SET supplier_name = s.name, supplier_code = s.code 
+                        FROM suppliers s 
+                        WHERE se.supplier_id = s.id AND (se.supplier_name IS NULL OR se.supplier_code IS NULL); 
+                    EXCEPTION WHEN OTHERS THEN NULL; END;
                     BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'APPROVED'; EXCEPTION WHEN OTHERS THEN NULL; END;
                     BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS is_temporary BOOLEAN DEFAULT false; EXCEPTION WHEN OTHERS THEN NULL; END;
                     BEGIN ALTER TABLE stock_entries ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP; EXCEPTION WHEN OTHERS THEN NULL; END;
@@ -150,6 +159,58 @@ public class DataInitializer implements CommandLineRunner {
                     BEGIN ALTER TABLE stock_entry_items ALTER COLUMN expiry_date DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
                     BEGIN ALTER TABLE stock_entry_items ALTER COLUMN product_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
                     BEGIN ALTER TABLE stock_exit_items ALTER COLUMN product_id DROP NOT NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+                END $$;
+            """);
+
+            // Ensure stock_entries foreign key to suppliers uses ON DELETE SET NULL (never cascade delete stock entries)
+            jdbcTemplate.execute("""
+                DO $$
+                DECLARE
+                    r RECORD;
+                BEGIN
+                    FOR r IN (
+                        SELECT tc.constraint_name 
+                        FROM information_schema.table_constraints AS tc 
+                        JOIN information_schema.key_column_usage AS kcu 
+                          ON tc.constraint_name = kcu.constraint_name 
+                          AND tc.table_schema = kcu.table_schema 
+                        WHERE tc.constraint_type = 'FOREIGN KEY' 
+                          AND tc.table_name = 'stock_entries' 
+                          AND kcu.column_name = 'supplier_id'
+                    ) LOOP
+                        EXECUTE 'ALTER TABLE stock_entries DROP CONSTRAINT IF EXISTS ' || quote_ident(r.constraint_name);
+                    END LOOP;
+                    BEGIN
+                        ALTER TABLE stock_entries ADD CONSTRAINT fk_stock_entries_supplier 
+                        FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL;
+                    EXCEPTION WHEN OTHERS THEN NULL;
+                    END;
+                END $$;
+            """);
+
+            // Update sub_families unique constraint to composite UNIQUE(family_id, code) instead of global code
+            jdbcTemplate.execute("""
+                DO $$
+                DECLARE
+                    r RECORD;
+                BEGIN
+                    FOR r IN (
+                        SELECT tc.constraint_name 
+                        FROM information_schema.table_constraints AS tc 
+                        JOIN information_schema.key_column_usage AS kcu 
+                          ON tc.constraint_name = kcu.constraint_name 
+                          AND tc.table_schema = kcu.table_schema 
+                        WHERE tc.constraint_type = 'UNIQUE' 
+                          AND tc.table_name = 'sub_families' 
+                          AND kcu.column_name = 'code'
+                    ) LOOP
+                        EXECUTE 'ALTER TABLE sub_families DROP CONSTRAINT IF EXISTS ' || quote_ident(r.constraint_name);
+                    END LOOP;
+                    BEGIN
+                        ALTER TABLE sub_families ADD CONSTRAINT uk_sub_families_family_code 
+                        UNIQUE (family_id, code);
+                    EXCEPTION WHEN OTHERS THEN NULL;
+                    END;
                 END $$;
             """);
             log.info("Database constraints and user default fields verified/updated successfully.");

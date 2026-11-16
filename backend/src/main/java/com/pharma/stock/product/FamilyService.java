@@ -35,14 +35,29 @@ public class FamilyService {
         return mapToDto(family);
     }
 
+    public static String generateCodeFromName(String name) {
+        if (name == null || name.isBlank()) return "FAMIL";
+        String normalized = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String first5 = normalized.length() <= 5 ? normalized : normalized.substring(0, 5);
+        return first5.toUpperCase().replace(' ', '-');
+    }
+
     @Transactional
     public FamilyDto createFamily(FamilyDto dto) {
-        if (familyRepository.existsByCode(dto.getCode())) {
-            throw new ApiException("Family code already exists: " + dto.getCode());
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
+        }
+
+        if (familyRepository.existsByCode(code)) {
+            throw new ApiException("Family code already exists: " + code);
         }
 
         Family family = Family.builder()
-                .code(dto.getCode().toUpperCase().trim())
+                .code(code)
                 .name(dto.getName())
                 .description(dto.getDescription())
                 .active(dto.getActive() == null || dto.getActive())
@@ -56,11 +71,18 @@ public class FamilyService {
         Family family = familyRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product Family", "id", id));
 
-        if (!family.getCode().equalsIgnoreCase(dto.getCode()) && familyRepository.existsByCode(dto.getCode())) {
-            throw new ApiException("Family code already exists: " + dto.getCode());
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
         }
 
-        family.setCode(dto.getCode().toUpperCase().trim());
+        if (!family.getCode().equalsIgnoreCase(code) && familyRepository.existsByCode(code)) {
+            throw new ApiException("Family code already exists: " + code);
+        }
+
+        family.setCode(code);
         family.setName(dto.getName());
         family.setDescription(dto.getDescription());
         if (dto.getActive() != null) {

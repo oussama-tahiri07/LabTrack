@@ -207,13 +207,29 @@ import { SubFamily, SubFamilyRequest } from '../../core/models/sub-family.model'
 
           <form (ngSubmit)="saveFamily()">
             <div class="form-group">
-              <label class="form-label">Code Famille *</label>
-              <input type="text" class="form-control" [(ngModel)]="currentRequest.code" name="code" placeholder="ex: FAM-ANTIBIO" required [disabled]="isEdit" />
+              <label class="form-label">Désignation de la Famille *</label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="currentRequest.name"
+                name="name"
+                (input)="onFamilyNameInput()"
+                placeholder="ex: Antibiotiques"
+                required
+              />
             </div>
 
             <div class="form-group">
-              <label class="form-label">Désignation *</label>
-              <input type="text" class="form-control" [(ngModel)]="currentRequest.name" name="name" placeholder="ex: Antibiotiques" required />
+              <label class="form-label">Code Famille * (5 premiers caractères en majuscules)</label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="currentRequest.code"
+                name="code"
+                (input)="codeManuallyEdited = true"
+                placeholder="ex: ANTIB"
+                required
+              />
             </div>
 
             <div class="form-group">
@@ -252,13 +268,29 @@ import { SubFamily, SubFamilyRequest } from '../../core/models/sub-family.model'
             </div>
 
             <div class="form-group">
-              <label class="form-label">Code Sous-Famille *</label>
-              <input type="text" class="form-control" [(ngModel)]="currentSubFamilyRequest.code" name="code" placeholder="ex: SF-PENI" required [disabled]="isSubFamilyEdit" />
+              <label class="form-label">Désignation de la Sous-Famille *</label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="currentSubFamilyRequest.name"
+                name="name"
+                (input)="onSubFamilyNameInput()"
+                placeholder="ex: Pénicillines & Dérivés"
+                required
+              />
             </div>
 
             <div class="form-group">
-              <label class="form-label">Désignation de la Sous-Famille *</label>
-              <input type="text" class="form-control" [(ngModel)]="currentSubFamilyRequest.name" name="name" placeholder="ex: Pénicillines & Dérivés" required />
+              <label class="form-label">Code Sous-Famille * (5 premiers caractères en majuscules)</label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="currentSubFamilyRequest.code"
+                name="code"
+                (input)="subFamilyCodeManuallyEdited = true"
+                placeholder="ex: PENIC"
+                required
+              />
             </div>
 
             <div class="form-group">
@@ -499,8 +531,34 @@ export class FamilyListComponent implements OnInit {
     this.expandedFamilies[familyId] = !this.expandedFamilies[familyId];
   }
 
+  codeManuallyEdited = false;
+  subFamilyCodeManuallyEdited = false;
+
+  generateCodeFromName(name: string): string {
+    if (!name) return '';
+    const normalized = name
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const first5 = normalized.slice(0, 5);
+    return first5.toUpperCase().replace(/\s+/g, '-');
+  }
+
+  onFamilyNameInput(): void {
+    if (!this.isEdit && !this.codeManuallyEdited) {
+      this.currentRequest.code = this.generateCodeFromName(this.currentRequest.name);
+    }
+  }
+
+  onSubFamilyNameInput(): void {
+    if (!this.isSubFamilyEdit && !this.subFamilyCodeManuallyEdited) {
+      this.currentSubFamilyRequest.code = this.generateCodeFromName(this.currentSubFamilyRequest.name);
+    }
+  }
+
   openCreateModal(): void {
     this.isEdit = false;
+    this.codeManuallyEdited = false;
     this.editingId = null;
     this.currentRequest = { code: '', name: '', description: '', active: true };
     this.showModal = true;
@@ -589,6 +647,7 @@ export class FamilyListComponent implements OnInit {
 
   openCreateSubFamilyModal(family: Family): void {
     this.isSubFamilyEdit = false;
+    this.subFamilyCodeManuallyEdited = false;
     this.editingSubFamilyId = null;
     this.currentSubFamilyRequest = {
       code: '',

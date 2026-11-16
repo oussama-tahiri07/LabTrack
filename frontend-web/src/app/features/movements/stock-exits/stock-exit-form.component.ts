@@ -12,8 +12,21 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
 import { Article } from '../../../core/models/article.model';
 import { Batch } from '../../../core/models/batch.model';
 import { UserResponse, UserSummary } from '../../../core/models/auth.model';
-import { ExitReason, PickingStrategy, StockExitRequest, StockExitResponse } from '../../../core/models/movement.model';
+import { ExitReason, PickingStrategy, StockExitRequest, StockExitResponse, StockExitItemRequest } from '../../../core/models/movement.model';
 import { CodeScannerModalComponent } from '../../../shared/components/code-scanner-modal.component';
+
+export interface StagedExitItem {
+  id: string;
+  articleId: string;
+  articleName: string;
+  articleCode: string;
+  unitOfMeasure: string;
+  batchId?: string;
+  batchNumber?: string;
+  pickingStrategy?: PickingStrategy;
+  pickingStrategyLabel?: string;
+  quantity: number;
+}
 
 @Component({
   selector: 'app-stock-exit-form',
@@ -23,7 +36,7 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
     <div class="page-header">
       <div>
         <h1 class="page-title">Sorties de Stock & Dispensations</h1>
-        <p class="page-subtitle">Dispensations vers les services, analyses contrôle qualité et sorties par lot</p>
+        <p class="page-subtitle">Dispensations multi-articles vers les services, analyses contrôle qualité et sorties par lot</p>
       </div>
       <button class="btn btn-primary" (click)="showNewExitForm = !showNewExitForm">
         {{ showNewExitForm ? 'Masquer le Formulaire' : '+ Nouvelle Sortie / Dispensation' }}
@@ -34,7 +47,7 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
     @if (showNewExitForm) {
       <div class="card exit-card">
         <div class="flex-between mb-3">
-          <h2 class="card-title">Enregistrer une Sortie de Stock</h2>
+          <h2 class="card-title">Enregistrer une Sortie de Stock (Bon de Sortie)</h2>
           @if (authService.isAdjoint()) {
             <span class="badge badge-warning">Workflow Adjoint : Soumis à validation Admin</span>
           }
@@ -50,6 +63,7 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
         }
 
         <form (ngSubmit)="submitExit()">
+          <!-- Header Information -->
           <div class="grid-3">
             <div class="form-group">
               <label class="form-label">Motif de la Sortie *</label>
@@ -76,10 +90,10 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
             </div>
           </div>
 
-          <!-- Article & Batch Selection -->
+          <!-- Article & Batch Selection Box -->
           <div class="item-box">
             <div class="item-box-header">
-              <div class="item-box-title">Article à Sortir & Attribution du Lot</div>
+              <div class="item-box-title">Ajout d'Articles à Déstocker</div>
               <button type="button" class="btn btn-secondary btn-sm" (click)="showScanner = true">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
                 Scanner Code-barres / QR
@@ -89,7 +103,7 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
             <div class="grid-3">
               <div class="form-group">
                 <label class="form-label">Article à Sortir *</label>
-                <select class="form-control" [(ngModel)]="item.articleId" name="articleId" (change)="onArticleChanged()" required>
+                <select class="form-control" [(ngModel)]="item.articleId" name="articleId" (change)="onArticleChanged()">
                   <option value="" disabled>Sélectionner l'article</option>
                   @for (a of articles; track a.id) {
                     <option [value]="a.id">{{ a.name }} ({{ a.articleCode || a.code }}) — Stock: {{ a.currentStock }} {{ a.unitOfMeasure }}</option>
@@ -131,14 +145,102 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
                   name="quantity"
                   min="0.001"
                   [max]="maxAvailableQuantity"
-                  required
                 />
                 <div class="stock-indicator-info">
                   Disponible max: <strong>{{ maxAvailableQuantity }}</strong> {{ selectedArticle?.unitOfMeasure || 'unités' }}
                 </div>
               </div>
             </div>
+
+            <div class="item-box-actions">
+              <button
+                type="button"
+                class="btn btn-secondary btn-add-line"
+                (click)="addStagedItem()"
+                [disabled]="maxAvailableQuantity <= 0"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="12" y1="5" x2="12" y2="19"/>
+                  <line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                Ajouter cet article au Bon de Sortie
+              </button>
+            </div>
           </div>
+
+          <!-- Staged Exit Items Grid -->
+          @if (stagedExitItems.length > 0) {
+            <div class="staged-table-box mb-4">
+              <div class="staged-table-header">
+                <div class="staged-title-wrap">
+                  <h3 class="staged-table-title">Articles dans cette sortie</h3>
+                  <span class="badge badge-warning">{{ stagedExitItems.length }} ligne(s)</span>
+                </div>
+                <button
+                  type="button"
+                  class="btn-link-danger text-xs"
+                  (click)="clearAllStaged()"
+                >
+                  Tout vider
+                </button>
+              </div>
+
+              <div class="table-responsive">
+                <table class="table staged-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 40px">#</th>
+                      <th>Article</th>
+                      <th>Attribution du Lot / Règle</th>
+                      <th class="text-right">Quantité à Sortir</th>
+                      <th class="text-center" style="width: 60px">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (se of stagedExitItems; track se.id; let idx = $index) {
+                      <tr>
+                        <td>{{ idx + 1 }}</td>
+                        <td>
+                          <div class="font-bold">{{ se.articleName }}</div>
+                          <div class="text-xs text-muted">{{ se.articleCode }}</div>
+                        </td>
+                        <td>
+                          @if (se.batchId) {
+                            <span class="badge badge-purple">Lot spécifique : {{ se.batchNumber }}</span>
+                          } @else {
+                            <span class="badge badge-secondary">{{ se.pickingStrategyLabel || se.pickingStrategy }}</span>
+                          }
+                        </td>
+                        <td class="text-right font-bold text-danger">
+                          -{{ se.quantity }} {{ se.unitOfMeasure }}
+                        </td>
+                        <td class="text-center">
+                          <button
+                            type="button"
+                            class="btn-icon btn-icon-delete"
+                            (click)="removeStagedItem(se.id)"
+                            title="Retirer cette ligne"
+                          >
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                              <polyline points="3 6 5 6 21 6"/>
+                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                            </svg>
+                          </button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot>
+                    <tr class="staged-summary-row">
+                      <td colspan="3" class="text-right font-bold">Total Articles à Déstocker :</td>
+                      <td class="text-right font-bold text-lg text-danger">-{{ totalExitQuantity }}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          }
 
           <div class="form-group">
             <label class="form-label">Observations / Détails du Service</label>
@@ -146,8 +248,23 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
           </div>
 
           <div class="form-actions">
-            <button type="submit" class="btn" [ngClass]="authService.isAdjoint() ? 'btn-primary' : 'btn-danger'" [disabled]="submitting || maxAvailableQuantity <= 0">
-              {{ submitting ? 'Traitement en cours...' : (authService.isAdjoint() ? 'Soumettre pour validation Administrateur (Temporaire)' : 'Valider & Déstocker') }}
+            <button
+              type="submit"
+              class="btn"
+              [ngClass]="authService.isAdjoint() ? 'btn-primary' : 'btn-danger'"
+              [disabled]="submitting"
+            >
+              {{
+                submitting
+                  ? 'Traitement en cours...'
+                  : authService.isAdjoint()
+                    ? stagedExitItems.length > 0
+                      ? 'Soumettre pour validation Administrateur (' + stagedExitItems.length + ' article(s))'
+                      : 'Soumettre pour validation Administrateur'
+                    : stagedExitItems.length > 0
+                      ? 'Valider & Déstocker (' + stagedExitItems.length + ' article(s))'
+                      : 'Valider & Déstocker'
+              }}
             </button>
           </div>
         </form>
@@ -261,6 +378,79 @@ import { CodeScannerModalComponent } from '../../../shared/components/code-scann
       color: #b91c1c;
       text-transform: uppercase;
       letter-spacing: 0.05em;
+    }
+    .item-box-actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 14px;
+    }
+    .btn-add-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+    .btn-add-line:hover {
+      background: #fecaca;
+    }
+    .staged-table-box {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+    .staged-table-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .staged-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .staged-table-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0;
+    }
+    .staged-table th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      color: #64748b;
+      background: #f8fafc;
+    }
+    .staged-summary-row {
+      background-color: #f8fafc;
+      border-top: 2px solid #cbd5e1;
+    }
+    .text-right {
+      text-align: right;
+    }
+    .text-center {
+      text-align: center;
+    }
+    .text-danger {
+      color: #ef4444;
+    }
+    .text-lg {
+      font-size: 1.0625rem;
+    }
+    .btn-link-danger {
+      background: none;
+      border: none;
+      color: var(--danger, #ef4444);
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: underline;
     }
     .stock-indicator-info {
       font-size: 0.8125rem;
@@ -394,6 +584,9 @@ export class StockExitFormComponent implements OnInit {
     pickingStrategy: 'FEFO'
   };
 
+  // Multi-item staged exits
+  stagedExitItems: StagedExitItem[] = [];
+
   constructor(
     private movementService: MovementService,
     private articleService: ArticleService,
@@ -409,6 +602,10 @@ export class StockExitFormComponent implements OnInit {
     this.loadArticles();
     this.loadUsers();
     this.loadExits();
+  }
+
+  get totalExitQuantity(): number {
+    return this.stagedExitItems.reduce((acc, curr) => acc + (curr.quantity || 0), 0);
   }
 
   formatRole(role: string): string {
@@ -427,7 +624,7 @@ export class StockExitFormComponent implements OnInit {
       next: (res) => {
         if (res.success) {
           this.articles = res.data;
-          if (this.articles.length > 0) {
+          if (this.articles.length > 0 && !this.item.articleId) {
             this.item.articleId = this.articles[0].id;
             this.onArticleChanged();
           }
@@ -532,32 +729,106 @@ export class StockExitFormComponent implements OnInit {
     }
   }
 
+  // --- Multi-Item Staging Logic for Exit ---
+
+  addStagedItem(): boolean {
+    if (!this.item.articleId || !this.selectedArticle || this.item.quantity <= 0) {
+      this.toastService.warning('Veuillez sélectionner un article et une quantité valide (> 0).');
+      return false;
+    }
+
+    // Calculate how much has already been staged for this article / batch
+    const alreadyStaged = this.stagedExitItems
+      .filter((se) => se.articleId === this.item.articleId && (!this.item.batchId || se.batchId === this.item.batchId))
+      .reduce((sum, se) => sum + se.quantity, 0);
+
+    const remainingAvailable = this.maxAvailableQuantity - alreadyStaged;
+    if (this.item.quantity > remainingAvailable) {
+      this.toastService.error(
+        `La quantité demandée (${this.item.quantity}) dépasse le stock disponible restant (${remainingAvailable} ${this.selectedArticle.unitOfMeasure}).`,
+      );
+      return false;
+    }
+
+    const selectedBatch = this.item.batchId
+      ? this.availableBatches.find((b) => b.id === this.item.batchId)
+      : null;
+
+    const stratObj = this.pickingStrategies.find((s) => s.value === this.item.pickingStrategy);
+
+    const staged: StagedExitItem = {
+      id: 'exit-staged-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
+      articleId: this.selectedArticle.id,
+      articleName: this.selectedArticle.name,
+      articleCode: this.selectedArticle.articleCode || this.selectedArticle.code || '',
+      unitOfMeasure: this.selectedArticle.unitOfMeasure || 'unités',
+      batchId: this.item.batchId || undefined,
+      batchNumber: selectedBatch ? selectedBatch.batchNumber : undefined,
+      pickingStrategy: !this.item.batchId ? this.item.pickingStrategy : undefined,
+      pickingStrategyLabel: stratObj ? stratObj.label : undefined,
+      quantity: Number(this.item.quantity),
+    };
+
+    this.stagedExitItems.push(staged);
+    this.toastService.success(
+      `Ligne ajoutée : ${staged.articleName} (-${staged.quantity} ${staged.unitOfMeasure}).`,
+    );
+
+    // Reset line quantity for next item
+    this.item.quantity = 1;
+    this.item.batchId = '';
+    this.onBatchChanged();
+    return true;
+  }
+
+  removeStagedItem(id: string): void {
+    this.stagedExitItems = this.stagedExitItems.filter((i) => i.id !== id);
+    this.toastService.info('Ligne retirée du Bon de Sortie.');
+  }
+
+  clearAllStaged(): void {
+    this.stagedExitItems = [];
+    this.toastService.info('Liste des articles de sortie vidée.');
+  }
+
   submitExit(): void {
-    if (!this.request.responsibleEmployeeId || !this.item.articleId || this.item.quantity <= 0) {
-      this.toastService.warning('Veuillez remplir tous les champs obligatoires.');
+    if (!this.request.responsibleEmployeeId) {
+      this.toastService.warning('Veuillez sélectionner le collaborateur demandeur.');
       return;
     }
 
-    if (this.item.quantity > this.maxAvailableQuantity) {
-      this.toastService.error(`La quantité demandée (${this.item.quantity}) dépasse le stock disponible (${this.maxAvailableQuantity}).`);
-      return;
+    // Auto-stage single pending item if table is empty
+    if (this.stagedExitItems.length === 0) {
+      if (
+        this.item.articleId &&
+        this.selectedArticle &&
+        this.item.quantity > 0 &&
+        this.item.quantity <= this.maxAvailableQuantity
+      ) {
+        this.addStagedItem();
+      } else {
+        this.toastService.warning(
+          'Veuillez ajouter au moins un article à la sortie via le bouton "Ajouter cet article".',
+        );
+        return;
+      }
     }
 
     this.submitting = true;
+    const payloadItems: StockExitItemRequest[] = this.stagedExitItems.map((se) => ({
+      articleId: se.articleId,
+      productId: se.articleId,
+      batchId: se.batchId || undefined,
+      quantity: se.quantity,
+      pickingStrategy: se.pickingStrategy || undefined,
+    }));
+
     const payload: StockExitRequest = {
       reason: this.request.reason,
       responsibleEmployeeId: this.request.responsibleEmployeeId,
-      reference: this.request.reference || undefined,
+      reference: this.request.reference?.trim() || undefined,
       notes: this.request.notes,
-      items: [
-        {
-          articleId: this.item.articleId,
-          productId: this.item.articleId,
-          batchId: this.item.batchId || undefined,
-          quantity: this.item.quantity,
-          pickingStrategy: !this.item.batchId ? this.item.pickingStrategy : undefined
-        }
-      ]
+      items: payloadItems,
     };
 
     this.movementService.createExit(payload).subscribe({
@@ -565,13 +836,19 @@ export class StockExitFormComponent implements OnInit {
         this.submitting = false;
         if (res.success) {
           const isTemp = res.data.isTemporary || res.data.status === 'PENDING';
+          const itemsCount = res.data.items?.length || payloadItems.length;
           if (isTemp) {
-            this.toastService.warning(`Sortie ${res.data.reference} créée à titre TEMPORAIRE (soumise à confirmation Admin).`);
+            this.toastService.warning(
+              `Sortie ${res.data.reference} (${itemsCount} article(s)) créée à titre TEMPORAIRE (soumise à confirmation Admin).`,
+            );
           } else {
-            this.toastService.success(`Sortie de stock ${res.data.reference} confirmée et décaissée avec succès !`);
+            this.toastService.success(
+              `Sortie de stock ${res.data.reference} (${itemsCount} article(s)) confirmée et décaissée avec succès !`,
+            );
           }
           this.request.reference = '';
           this.request.notes = '';
+          this.stagedExitItems = [];
           this.loadArticles();
           this.loadExits();
         }

@@ -11,6 +11,8 @@ import java.util.UUID;
 public interface SubFamilyRepository extends JpaRepository<SubFamily, UUID> {
     Optional<SubFamily> findByCode(String code);
     boolean existsByCode(String code);
+    boolean existsByFamilyIdAndCodeIgnoreCase(UUID familyId, String code);
+    boolean existsByFamilyIdAndCodeIgnoreCaseAndIdNot(UUID familyId, String code, UUID id);
 
     List<SubFamily> findByActiveTrue();
 

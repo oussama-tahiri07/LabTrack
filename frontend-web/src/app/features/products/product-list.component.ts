@@ -173,13 +173,10 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
                     name="articleCode"
                     placeholder="Ex: 6111242000018"
                     required
-                    [disabled]="isEdit"
                   />
-                  @if (!isEdit) {
-                    <button type="button" class="btn btn-secondary" (click)="showScannerForForm = true">
-                      Scanner
-                    </button>
-                  }
+                  <button type="button" class="btn btn-secondary" (click)="showScannerForForm = true">
+                    Scanner
+                  </button>
                 </div>
               </div>
 

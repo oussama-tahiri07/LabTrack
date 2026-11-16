@@ -42,15 +42,29 @@ public class SubFamilyService {
         return mapToDto(subFamily);
     }
 
+    public static String generateCodeFromName(String name) {
+        if (name == null || name.isBlank()) return "SFAML";
+        String normalized = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String first5 = normalized.length() <= 5 ? normalized : normalized.substring(0, 5);
+        return first5.toUpperCase().replace(' ', '-');
+    }
+
     @Transactional
     public SubFamilyDto createSubFamily(SubFamilyDto dto) {
-        String code = dto.getCode().toUpperCase().trim();
-        if (subFamilyRepository.existsByCode(code)) {
-            throw new ApiException("Le code sous-famille existe déjà : " + code);
-        }
-
         Family family = familyRepository.findById(dto.getFamilyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Famille de produits", "id", dto.getFamilyId()));
+
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
+        }
+
+        if (subFamilyRepository.existsByFamilyIdAndCodeIgnoreCase(family.getId(), code)) {
+            throw new ApiException("Le code sous-famille '" + code + "' existe déjà dans la famille '" + family.getName() + "'.");
+        }
 
         SubFamily subFamily = SubFamily.builder()
                 .code(code)
@@ -68,15 +82,22 @@ public class SubFamilyService {
         SubFamily subFamily = subFamilyRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sous-famille de produits", "id", id));
 
-        String code = dto.getCode().toUpperCase().trim();
-        if (!subFamily.getCode().equalsIgnoreCase(code) && subFamilyRepository.existsByCode(code)) {
-            throw new ApiException("Le code sous-famille existe déjà : " + code);
+        Family family = subFamily.getFamily();
+        if (dto.getFamilyId() != null && !dto.getFamilyId().equals(family.getId())) {
+            family = familyRepository.findById(dto.getFamilyId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Famille de produits", "id", dto.getFamilyId()));
+            subFamily.setFamily(family);
         }
 
-        if (dto.getFamilyId() != null && !dto.getFamilyId().equals(subFamily.getFamily().getId())) {
-            Family newFamily = familyRepository.findById(dto.getFamilyId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Famille de produits", "id", dto.getFamilyId()));
-            subFamily.setFamily(newFamily);
+        String code = dto.getCode();
+        if (code == null || code.isBlank()) {
+            code = generateCodeFromName(dto.getName());
+        } else {
+            code = code.trim().toUpperCase().replace(' ', '-');
+        }
+
+        if (subFamilyRepository.existsByFamilyIdAndCodeIgnoreCaseAndIdNot(family.getId(), code, id)) {
+            throw new ApiException("Le code sous-famille '" + code + "' existe déjà dans la famille '" + family.getName() + "'.");
         }
 
         subFamily.setCode(code);

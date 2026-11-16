@@ -1,6 +1,7 @@
 package com.pharma.stock.movement;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -25,4 +26,13 @@ public interface StockEntryRepository extends JpaRepository<StockEntry, UUID> {
 
     @Query("SELECT COALESCE(SUM(sei.quantity), 0) FROM StockEntryItem sei WHERE sei.stockEntry.entryDate >= :since")
     BigDecimal sumEnteredQuantitySince(@Param("since") LocalDateTime since);
+
+    @Modifying
+    @Query("UPDATE StockEntry se SET se.supplier = null, " +
+           "se.supplierName = COALESCE(se.supplierName, :supplierName), " +
+           "se.supplierCode = COALESCE(se.supplierCode, :supplierCode) " +
+           "WHERE se.supplier.id = :supplierId")
+    void detachSupplierFromEntries(@Param("supplierId") UUID supplierId,
+                                  @Param("supplierName") String supplierName,
+                                  @Param("supplierCode") String supplierCode);
 }

@@ -102,13 +102,29 @@ import { Warehouse, WarehouseRequest } from '../../core/models/warehouse.model';
           <form (ngSubmit)="saveWarehouse()">
             <div class="grid-2">
               <div class="form-group">
-                <label class="form-label">Code Entrepôt *</label>
-                <input type="text" class="form-control" [(ngModel)]="currentRequest.code" name="code" placeholder="ex: ENT-CENTRAL" required [disabled]="isEdit" />
+                <label class="form-label">Nom de l'Entrepôt *</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  [(ngModel)]="currentRequest.name"
+                  name="name"
+                  (input)="onNameInput()"
+                  placeholder="ex: Entrepôt Principal"
+                  required
+                />
               </div>
 
               <div class="form-group">
-                <label class="form-label">Nom de l'Entrepôt *</label>
-                <input type="text" class="form-control" [(ngModel)]="currentRequest.name" name="name" placeholder="ex: Entrepôt Principal" required />
+                <label class="form-label">Code Entrepôt * (5 premiers caractères en majuscules)</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  [(ngModel)]="currentRequest.code"
+                  name="code"
+                  (input)="codeManuallyEdited = true"
+                  placeholder="ex: ENTRE"
+                  required
+                />
               </div>
             </div>
 
@@ -241,8 +257,27 @@ export class WarehouseListComponent implements OnInit {
     });
   }
 
+  codeManuallyEdited = false;
+
+  generateCodeFromName(name: string): string {
+    if (!name) return '';
+    const normalized = name
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const first5 = normalized.slice(0, 5);
+    return first5.toUpperCase().replace(/\s+/g, '-');
+  }
+
+  onNameInput(): void {
+    if (!this.isEdit && !this.codeManuallyEdited) {
+      this.currentRequest.code = this.generateCodeFromName(this.currentRequest.name);
+    }
+  }
+
   openCreateModal(): void {
     this.isEdit = false;
+    this.codeManuallyEdited = false;
     this.editingId = null;
     this.currentRequest = { code: '', name: '', location: '', description: '', rows: [], active: true };
     this.rowsInput = 'Rangée A-01, Rangée A-02, Rangée A-03, Rangée B-01';

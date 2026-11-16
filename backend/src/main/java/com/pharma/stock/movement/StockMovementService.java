@@ -324,6 +324,8 @@ public class StockMovementService {
                 .deliveryNoteNumber(deliveryNote)
                 .reference(reference)
                 .supplier(supplier)
+                .supplierName(supplier.getName())
+                .supplierCode(supplier.getCode())
                 .entryDate(request.getEntryDate() != null ? request.getEntryDate() : LocalDateTime.now())
                 .status(initialStatus)
                 .isTemporary(isAdjoint)
@@ -861,7 +863,7 @@ public class StockMovementService {
                         .batchNumber(item.getBatch().getBatchNumber())
                         .warehouseRow(rowDesc)
                         .quantity(item.getQuantity())
-                        .partyOrReason(entry.getSupplier() != null ? entry.getSupplier().getName() : "Fournisseur")
+                        .partyOrReason(entry.getSupplier() != null ? entry.getSupplier().getName() : (entry.getSupplierName() != null ? entry.getSupplierName() : "Fournisseur"))
                         .userFullName(entry.getCreatedBy() != null ? entry.getCreatedBy().getFullName() : "—")
                         .build());
             }
@@ -919,21 +921,25 @@ public class StockMovementService {
                         .build())
                 .collect(Collectors.toList());
 
+        UUID suppId = entry.getSupplier() != null ? entry.getSupplier().getId() : null;
+        String suppCode = entry.getSupplier() != null ? entry.getSupplier().getCode() : (entry.getSupplierCode() != null ? entry.getSupplierCode() : "FOURN-ARCHIVÉ");
+        String suppName = entry.getSupplier() != null ? entry.getSupplier().getName() : (entry.getSupplierName() != null ? entry.getSupplierName() : "Fournisseur Supprimé");
+
         return StockEntryResponse.builder()
                 .id(entry.getId())
                 .deliveryNoteNumber(entry.getDeliveryNoteNumber())
                 .reference(entry.getReference())
-                .supplierId(entry.getSupplier().getId())
-                .supplierCode(entry.getSupplier().getCode())
-                .supplierName(entry.getSupplier().getName())
+                .supplierId(suppId)
+                .supplierCode(suppCode)
+                .supplierName(suppName)
                 .entryDate(entry.getEntryDate())
                 .status(entry.getStatus())
                 .isTemporary(entry.isTemporary())
                 .expiresAt(entry.getExpiresAt())
                 .reviewedByName(entry.getReviewedBy() != null ? entry.getReviewedBy().getFullName() : null)
                 .reviewedAt(entry.getReviewedAt())
-                .recordedByUsername(entry.getCreatedBy().getUsername())
-                .recordedByName(entry.getCreatedBy().getFullName())
+                .recordedByUsername(entry.getCreatedBy() != null ? entry.getCreatedBy().getUsername() : (entry.getRecordedBy() != null ? entry.getRecordedBy().getUsername() : "—"))
+                .recordedByName(entry.getCreatedBy() != null ? entry.getCreatedBy().getFullName() : (entry.getRecordedBy() != null ? entry.getRecordedBy().getFullName() : "—"))
                 .notes(entry.getNotes())
                 .items(items)
                 .build();
