@@ -16,13 +16,14 @@ import { DashboardStats, StockAlert } from '../../core/models/dashboard.model';
 import { Batch } from '../../core/models/batch.model';
 import { Family } from '../../core/models/family.model';
 import { SubFamily } from '../../core/models/sub-family.model';
-import { Article } from '../../core/models/article.model';
+import { Article, ArticleRequest, UnitOfMeasure, PickingStrategy } from '../../core/models/article.model';
 import { ApprovalRequestResponse } from '../../core/models/approval.model';
+import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule],
+  imports: [CommonModule, RouterLink, FormsModule, CodeScannerModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -30,11 +31,17 @@ import { ApprovalRequestResponse } from '../../core/models/approval.model';
         <p class="page-subtitle">Suivi des alertes critiques, approbations en attente et traçabilité des lots</p>
       </div>
       <div class="header-actions">
+        @if (authService.isAdmin()) {
+          <button class="btn btn-primary" (click)="openCreateArticleModal()" title="Ajouter un nouvel article au catalogue">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Ajouter un Article
+          </button>
+        }
         <button class="btn btn-secondary" (click)="exportCsv()" [disabled]="downloading">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           {{ downloading ? 'Exportation...' : 'Exporter Inventaire CSV' }}
         </button>
-        <a routerLink="/movements/entries" class="btn btn-primary">
+        <a routerLink="/movements/entries" class="btn btn-secondary">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Nouvelle Réception (BL)
         </a>
@@ -145,6 +152,12 @@ import { ApprovalRequestResponse } from '../../core/models/approval.model';
               </div>
             </div>
             <div class="panel-header-actions">
+              @if (authService.isAdmin()) {
+                <button type="button" class="btn btn-primary btn-xs" (click)="openCreateArticleModal(selectedSubFamily)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Ajouter un Article
+                </button>
+              }
               <span class="badge badge-info">{{ selectedSubFamilyArticles.length }} article(s) trouvé(s)</span>
               <button type="button" class="btn btn-secondary btn-xs" (click)="closeSelectedSubFamily()">
                 Fermer &times;
@@ -165,9 +178,16 @@ import { ApprovalRequestResponse } from '../../core/models/approval.model';
                 <line x1="12" y1="16" x2="12.01" y2="16"></line>
               </svg>
               <p>Aucun article pharmaceutique n'est actuellement rattaché à « {{ selectedSubFamily.name }} ».</p>
-              <a routerLink="/products" class="btn btn-primary btn-xs mt-2">
-                Gérer les articles dans le Catalogue
-              </a>
+              @if (authService.isAdmin()) {
+                <button (click)="openCreateArticleModal(selectedSubFamily)" class="btn btn-primary btn-xs mt-2">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Ajouter le Premier Article
+                </button>
+              } @else {
+                <a routerLink="/products" class="btn btn-primary btn-xs mt-2">
+                  Gérer les articles dans le Catalogue
+                </a>
+              }
             </div>
           } @else {
             <div class="table-responsive articles-sub-table">
@@ -523,6 +543,217 @@ import { ApprovalRequestResponse } from '../../core/models/approval.model';
         </div>
       </div>
     }
+
+    <!-- Article Create Modal for Admin & Super Admin -->
+    @if (showArticleModal) {
+      <div class="modal-backdrop">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h2 class="modal-title">Ajouter un Nouvel Article Pharmaceutique</h2>
+            <button class="close-btn" (click)="closeArticleModal()">&times;</button>
+          </div>
+
+          <form (ngSubmit)="saveArticle()">
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Code Article (Code-barres / QR / DataMatrix) *</label>
+                <div class="input-with-scan">
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="newArticleRequest.articleCode"
+                    name="modalArtCode"
+                    placeholder="Ex: 6111242000018"
+                    required
+                  />
+                  <button type="button" class="btn btn-secondary" (click)="showScannerForArticle = true">
+                    Scanner
+                  </button>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Référence Laboratoire / Fournisseur</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.reference"
+                  name="modalArtReference"
+                  placeholder="Ex: REF-AMX-500G"
+                />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Désignation de l'Article *</label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="newArticleRequest.name"
+                name="modalArtName"
+                placeholder="Ex: Amoxicilline 500mg Gélules"
+                required
+              />
+            </div>
+
+            <!-- Cascading Dropdowns: Famille -> Sous-Famille -->
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Famille Parente</label>
+                <select
+                  class="form-control"
+                  [(ngModel)]="articleModalFamilyId"
+                  name="modalArtFamilyId"
+                  (change)="onArticleModalFamilyChange()"
+                >
+                  <option value="">Sélectionner une famille</option>
+                  @for (f of families; track f.id) {
+                    <option [value]="f.id">{{ f.name }} ({{ f.code }})</option>
+                  }
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Sous-Famille de Rattachement *</label>
+                <select
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.subFamilyId"
+                  name="modalArtSubFamilyId"
+                  required
+                >
+                  <option value="" disabled>Sélectionner une sous-famille</option>
+                  @for (sf of articleModalSubFamilies; track sf.id) {
+                    <option [value]="sf.id">{{ sf.name }} ({{ sf.code }})</option>
+                  }
+                </select>
+                @if (articleModalSubFamilies.length === 0 && articleModalFamilyId) {
+                  <div class="text-xs text-danger mt-1">
+                    Aucune sous-famille dans cette famille. Veuillez d'abord créer une sous-famille.
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Unité de Mesure *</label>
+                <select
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.unitOfMeasure"
+                  name="modalArtUnit"
+                  required
+                >
+                  @for (unit of units; track unit) {
+                    <option [value]="unit">{{ unit }}</option>
+                  }
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Prix Unitaire (DH)</label>
+                <div class="price-input-wrapper">
+                  <input
+                    type="number"
+                    step="0.01"
+                    class="form-control"
+                    [(ngModel)]="newArticleRequest.unitPrice"
+                    name="modalArtPrice"
+                    placeholder="0.00"
+                  />
+                  <span class="currency-tag">DH</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Seuil Min (Alerte Sécurité)</label>
+                <input
+                  type="number"
+                  step="0.001"
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.minStock"
+                  name="modalArtMinStock"
+                  min="0"
+                  required
+                />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Seuil Max (Plafond Réassort)</label>
+                <input
+                  type="number"
+                  step="0.001"
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.maxStock"
+                  name="modalArtMaxStock"
+                  min="0"
+                />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Nature du Produit *</label>
+                <select
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.perishable"
+                  name="modalArtPerishable"
+                >
+                  <option [ngValue]="true">Périssable (Médicament, Réactif chimique avec DLUO)</option>
+                  <option [ngValue]="false">Non-Périssable (Verrerie, Plastique, Matériel)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Stratégie de Sortie *</label>
+                <select
+                  class="form-control"
+                  [(ngModel)]="newArticleRequest.defaultPickingStrategy"
+                  name="modalArtPickingStrategy"
+                >
+                  <option value="FEFO">FEFO (Premier Périmé, Premier Sorti - Médicaments)</option>
+                  <option value="FIFO">FIFO (Premier Entré, Premier Sorti - Matériel)</option>
+                  <option value="SINGLE_BATCH">Mono-Lot (Anti-Morcellement)</option>
+                  <option value="CLEAN_SWEEP">Vidange d'Entames (Épuisement des Reliquats)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Description / Remarques</label>
+              <textarea
+                class="form-control"
+                rows="2"
+                [(ngModel)]="newArticleRequest.description"
+                name="modalArtDescription"
+              ></textarea>
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" (click)="closeArticleModal()">
+                Annuler
+              </button>
+              <button
+                type="submit"
+                class="btn btn-primary"
+                [disabled]="savingArticle || !newArticleRequest.subFamilyId || !newArticleRequest.name"
+              >
+                {{ savingArticle ? 'Enregistrement...' : 'Enregistrer l\'Article' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    }
+
+    <!-- Barcode Scanner Modal for Article Creation -->
+    @if (showScannerForArticle) {
+      <app-code-scanner-modal
+        (codeScanned)="onArticleCodeScanned($event)"
+        (closed)="showScannerForArticle = false"
+      ></app-code-scanner-modal>
+    }
   `,
   styles: [`
     .header-actions {
@@ -772,6 +1003,10 @@ import { ApprovalRequestResponse } from '../../core/models/approval.model';
       .panel-header-actions {
         width: 100%;
         justify-content: space-between;
+      }
+      .grid-2 {
+        grid-template-columns: 1fr !important;
+        gap: 12px !important;
       }
     }
 
@@ -1048,6 +1283,27 @@ import { ApprovalRequestResponse } from '../../core/models/approval.model';
     .tracking-wider { letter-spacing: 0.05em; }
     .uppercase { text-transform: uppercase; }
     .italic { font-style: italic; }
+    .input-with-scan {
+      display: flex;
+      gap: 8px;
+    }
+    .price-input-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .currency-tag {
+      position: absolute;
+      right: 12px;
+      font-weight: 700;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
   `]
 })
 export class DashboardComponent implements OnInit {
@@ -1072,6 +1328,27 @@ export class DashboardComponent implements OnInit {
   // Backdrop Modals State
   showLowStockModal = false;
   showExpiringModal = false;
+
+  // Article Creation Modal
+  showArticleModal = false;
+  showScannerForArticle = false;
+  savingArticle = false;
+  articleModalFamilyId = '';
+  articleModalSubFamilies: SubFamily[] = [];
+  units: UnitOfMeasure[] = [
+    'BOX',
+    'BOTTLE',
+    'VIAL',
+    'AMPOULE',
+    'TABLET',
+    'CAPSULE',
+    'LITER',
+    'MILLILITER',
+    'KILOGRAM',
+    'GRAM',
+    'KIT'
+  ];
+  newArticleRequest: ArticleRequest = this.getEmptyArticleRequest();
 
   pendingApprovals: ApprovalRequestResponse[] = [];
   downloading = false;
@@ -1524,6 +1801,111 @@ export class DashboardComponent implements OnInit {
       error: () => {
         this.downloading = false;
         this.toastService.error('Erreur lors de l’exportation CSV.');
+      }
+    });
+  }
+
+  getEmptyArticleRequest(): ArticleRequest {
+    return {
+      articleCode: '',
+      name: '',
+      reference: '',
+      familyId: '',
+      subFamilyId: '',
+      unitOfMeasure: 'BOX',
+      unitPrice: 0,
+      minStock: 5,
+      maxStock: 100,
+      perishable: true,
+      defaultPickingStrategy: 'FEFO',
+      active: true,
+      description: ''
+    };
+  }
+
+  openCreateArticleModal(targetSubFamily?: SubFamily | null): void {
+    this.newArticleRequest = this.getEmptyArticleRequest();
+    this.newArticleRequest.articleCode = 'ART-' + Math.floor(1000 + Math.random() * 9000);
+
+    if (targetSubFamily) {
+      this.articleModalFamilyId = targetSubFamily.familyId;
+      this.articleModalSubFamilies = this.subFamilies.filter(sf => sf.familyId === targetSubFamily.familyId);
+      this.newArticleRequest.subFamilyId = targetSubFamily.id;
+      this.newArticleRequest.familyId = targetSubFamily.familyId;
+    } else if (this.families.length > 0) {
+      this.articleModalFamilyId = this.families[0].id;
+      this.onArticleModalFamilyChange();
+    } else {
+      this.articleModalFamilyId = '';
+      this.articleModalSubFamilies = [...this.subFamilies];
+    }
+
+    this.showArticleModal = true;
+  }
+
+  closeArticleModal(): void {
+    this.showArticleModal = false;
+  }
+
+  onArticleModalFamilyChange(): void {
+    if (this.articleModalFamilyId) {
+      this.articleModalSubFamilies = this.subFamilies.filter(
+        (sf) => sf.familyId === this.articleModalFamilyId
+      );
+      this.newArticleRequest.familyId = this.articleModalFamilyId;
+      if (this.articleModalSubFamilies.length > 0) {
+        this.newArticleRequest.subFamilyId = this.articleModalSubFamilies[0].id;
+      } else {
+        this.newArticleRequest.subFamilyId = '';
+      }
+    } else {
+      this.articleModalSubFamilies = [...this.subFamilies];
+      this.newArticleRequest.familyId = undefined;
+      this.newArticleRequest.subFamilyId = '';
+    }
+  }
+
+  onArticleCodeScanned(code: string): void {
+    this.showScannerForArticle = false;
+    this.newArticleRequest.articleCode = code;
+  }
+
+  saveArticle(): void {
+    if (!this.newArticleRequest.subFamilyId) {
+      this.toastService.warning("Veuillez sélectionner une sous-famille pour l'article.");
+      return;
+    }
+    if (!this.newArticleRequest.name?.trim()) {
+      this.toastService.warning("Veuillez saisir la désignation de l'article.");
+      return;
+    }
+    if (!this.newArticleRequest.articleCode?.trim()) {
+      this.toastService.warning("Veuillez saisir le code de l'article.");
+      return;
+    }
+
+    this.newArticleRequest.familyId = this.articleModalFamilyId || undefined;
+    this.savingArticle = true;
+
+    this.articleService.create(this.newArticleRequest).subscribe({
+      next: (res) => {
+        this.savingArticle = false;
+        if (res.success) {
+          this.toastService.success(`Article "${res.data.name}" créé avec succès !`);
+          this.showArticleModal = false;
+          // Refresh dashboard data and counts
+          this.loadData();
+          if (this.selectedSubFamily) {
+            this.selectSubFamily(this.selectedSubFamily);
+          }
+        }
+      },
+      error: (err) => {
+        this.savingArticle = false;
+        this.toastService.error(
+          err.error?.message || 'Erreur lors de la création de l\'article.',
+          'Échec Création'
+        );
       }
     });
   }
