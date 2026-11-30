@@ -11,11 +11,12 @@ import { Article, ArticleRequest, UnitOfMeasure } from '../../core/models/articl
 import { Family } from '../../core/models/family.model';
 import { SubFamily } from '../../core/models/sub-family.model';
 import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
+import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 @Component({
   selector: 'app-product-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, CodeScannerModalComponent],
+  imports: [CommonModule, FormsModule, CodeScannerModalComponent, QrGeneratorModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -126,6 +127,12 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
                   @if (authService.isManagerOrAdmin()) {
                     <td>
                       <div class="action-buttons">
+                        <button class="btn-icon btn-icon-edit" (click)="openQrForArticle(a)" title="Générer QR / Imprimer PDF" aria-label="QR Code">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+                            <path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h3"/>
+                          </svg>
+                        </button>
                         <button class="btn-icon btn-icon-edit" (click)="openEditModal(a)" title="Modifier l'article" aria-label="Modifier">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>
@@ -176,6 +183,9 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
                   />
                   <button type="button" class="btn btn-secondary" (click)="showScannerForForm = true">
                     Scanner
+                  </button>
+                  <button type="button" class="btn btn-secondary" (click)="openQrForForm()" title="Générer un QR Code et exporter en PDF">
+                    Générer QR
                   </button>
                 </div>
               </div>
@@ -303,6 +313,19 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
         (codeScanned)="onFormCodeScanned($event)"
         (closed)="showScannerForForm = false"
       ></app-code-scanner-modal>
+    }
+
+    @if (showQrModal) {
+      <app-qr-generator-modal
+        [code]="qrModalCode"
+        [title]="qrModalTitle"
+        [subtitle]="qrModalSubtitle"
+        entityType="Article"
+        prefix="ART"
+        [allowEditCode]="qrModalAllowEdit"
+        (codeGenerated)="onFormQrGenerated($event)"
+        (closed)="showQrModal = false"
+      ></app-qr-generator-modal>
     }
   `,
   styles: [`
@@ -523,6 +546,33 @@ export class ProductListComponent implements OnInit {
     this.showScannerForForm = false;
     this.currentRequest.articleCode = scannedCode;
   }
+
+  openQrForForm(): void {
+    this.qrModalCode = this.currentRequest.articleCode || '';
+    this.qrModalTitle = this.currentRequest.name || 'Nouvel Article';
+    this.qrModalSubtitle = this.currentRequest.reference ? `Réf: ${this.currentRequest.reference}` : '';
+    this.qrModalAllowEdit = true;
+    this.showQrModal = true;
+  }
+
+  openQrForArticle(a: Article): void {
+    this.qrModalCode = a.articleCode || a.code || '';
+    this.qrModalTitle = a.name;
+    this.qrModalSubtitle = a.reference ? `Réf: ${a.reference}` : (a.subFamilyName || '');
+    this.qrModalAllowEdit = false;
+    this.showQrModal = true;
+  }
+
+  onFormQrGenerated(code: string): void {
+    this.currentRequest.articleCode = code;
+    this.showQrModal = false;
+  }
+
+  showQrModal = false;
+  qrModalCode = '';
+  qrModalTitle = '';
+  qrModalSubtitle = '';
+  qrModalAllowEdit = true;
 
   onModalFamilyChange(): void {
     if (this.modalFamilyId) {

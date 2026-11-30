@@ -8,11 +8,13 @@ import { ToastService } from '../../core/services/toast.service';
 import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
 import { Supplier, SupplierRequest } from '../../core/models/supplier.model';
 import { StockEntryResponse } from '../../core/models/movement.model';
+import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
+import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 @Component({
   selector: 'app-supplier-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CodeScannerModalComponent, QrGeneratorModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -69,6 +71,12 @@ import { StockEntryResponse } from '../../core/models/movement.model';
                   <td>
                     <div class="action-buttons">
                       <button class="btn btn-secondary btn-sm" (click)="viewEntries(s)">Voir Réceptions</button>
+                      <button class="btn-icon btn-icon-edit" (click)="openQrForSupplier(s)" title="Générer QR / Imprimer PDF" aria-label="QR Code">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+                          <path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h3"/>
+                        </svg>
+                      </button>
                       @if (authService.isManagerOrAdmin()) {
                         <button class="btn-icon btn-icon-edit" (click)="openEditModal(s)" title="Modifier le fournisseur" aria-label="Modifier">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -122,15 +130,23 @@ import { StockEntryResponse } from '../../core/models/movement.model';
 
               <div class="form-group">
                 <label class="form-label">Code Fournisseur * (5 premiers caractères en majuscules)</label>
-                <input
-                  type="text"
-                  class="form-control"
-                  [(ngModel)]="currentRequest.code"
-                  name="code"
-                  (input)="codeManuallyEdited = true"
-                  placeholder="ex: BOTTU"
-                  required
-                />
+                <div class="input-with-scan">
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="currentRequest.code"
+                    name="code"
+                    (input)="codeManuallyEdited = true"
+                    placeholder="ex: BOTTU"
+                    required
+                  />
+                  <button type="button" class="btn btn-secondary" (click)="showScannerForForm = true">
+                    Scanner
+                  </button>
+                  <button type="button" class="btn btn-secondary" (click)="openQrForForm()" title="Générer un QR Code et exporter en PDF">
+                    Générer QR
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -227,8 +243,37 @@ import { StockEntryResponse } from '../../core/models/movement.model';
         </div>
       </div>
     }
+
+    @if (showScannerForForm) {
+      <app-code-scanner-modal
+        (codeScanned)="onFormCodeScanned($event)"
+        (closed)="showScannerForForm = false"
+      ></app-code-scanner-modal>
+    }
+
+    @if (showQrModal) {
+      <app-qr-generator-modal
+        [code]="qrModalCode"
+        [title]="qrModalTitle"
+        [subtitle]="qrModalSubtitle"
+        entityType="Fournisseur"
+        prefix="FRN"
+        [allowEditCode]="qrModalAllowEdit"
+        (codeGenerated)="onFormQrGenerated($event)"
+        (closed)="showQrModal = false"
+      ></app-qr-generator-modal>
+    }
   `,
   styles: [`
+    .input-with-scan {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .input-with-scan .form-control {
+      flex: 1;
+      min-width: 120px;
+    }
     .search-card {
       margin-bottom: 20px;
       padding: 16px 20px;
@@ -384,6 +429,41 @@ export class SupplierListComponent implements OnInit {
       },
       error: () => { this.loadingEntries = false; }
     });
+  }
+
+  showScannerForForm = false;
+  showQrModal = false;
+  qrModalCode = '';
+  qrModalTitle = '';
+  qrModalSubtitle = '';
+  qrModalAllowEdit = true;
+
+  onFormCodeScanned(code: string): void {
+    this.showScannerForForm = false;
+    this.currentRequest.code = code;
+    this.codeManuallyEdited = true;
+  }
+
+  openQrForForm(): void {
+    this.qrModalCode = this.currentRequest.code || '';
+    this.qrModalTitle = this.currentRequest.name || 'Nouveau Fournisseur';
+    this.qrModalSubtitle = this.currentRequest.phone || this.currentRequest.contactPerson || '';
+    this.qrModalAllowEdit = true;
+    this.showQrModal = true;
+  }
+
+  openQrForSupplier(s: Supplier): void {
+    this.qrModalCode = s.code;
+    this.qrModalTitle = s.name;
+    this.qrModalSubtitle = s.phone || s.contactPerson || '';
+    this.qrModalAllowEdit = false;
+    this.showQrModal = true;
+  }
+
+  onFormQrGenerated(code: string): void {
+    this.currentRequest.code = code;
+    this.codeManuallyEdited = true;
+    this.showQrModal = false;
   }
 
   deleteSupplier(s: Supplier): void {

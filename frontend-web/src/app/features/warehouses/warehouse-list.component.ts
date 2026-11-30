@@ -5,11 +5,13 @@ import { WarehouseService } from '../../core/services/warehouse.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { Warehouse, WarehouseRequest } from '../../core/models/warehouse.model';
+import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
+import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 @Component({
   selector: 'app-warehouse-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CodeScannerModalComponent, QrGeneratorModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -74,6 +76,12 @@ import { Warehouse, WarehouseRequest } from '../../core/models/warehouse.model';
                   @if (authService.isManagerOrAdmin()) {
                     <td>
                       <div class="actions-cell">
+                        <button class="btn-icon btn-icon-edit" (click)="openQrForWarehouse(w)" title="Générer QR / Imprimer PDF" aria-label="QR Code">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+                            <path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h3"/>
+                          </svg>
+                        </button>
                         <button class="btn-icon btn-icon-edit" (click)="openEditModal(w)" title="Modifier l'entrepôt" aria-label="Modifier l'entrepôt">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>
@@ -116,15 +124,23 @@ import { Warehouse, WarehouseRequest } from '../../core/models/warehouse.model';
 
               <div class="form-group">
                 <label class="form-label">Code Entrepôt * (5 premiers caractères en majuscules)</label>
-                <input
-                  type="text"
-                  class="form-control"
-                  [(ngModel)]="currentRequest.code"
-                  name="code"
-                  (input)="codeManuallyEdited = true"
-                  placeholder="ex: ENTRE"
-                  required
-                />
+                <div class="input-with-scan">
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="currentRequest.code"
+                    name="code"
+                    (input)="codeManuallyEdited = true"
+                    placeholder="ex: ENTRE"
+                    required
+                  />
+                  <button type="button" class="btn btn-secondary" (click)="showScannerForForm = true">
+                    Scanner
+                  </button>
+                  <button type="button" class="btn btn-secondary" (click)="openQrForForm()" title="Générer un QR Code et exporter en PDF">
+                    Générer QR
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -171,8 +187,37 @@ import { Warehouse, WarehouseRequest } from '../../core/models/warehouse.model';
         </div>
       </div>
     }
+
+    @if (showScannerForForm) {
+      <app-code-scanner-modal
+        (codeScanned)="onFormCodeScanned($event)"
+        (closed)="showScannerForForm = false"
+      ></app-code-scanner-modal>
+    }
+
+    @if (showQrModal) {
+      <app-qr-generator-modal
+        [code]="qrModalCode"
+        [title]="qrModalTitle"
+        [subtitle]="qrModalSubtitle"
+        entityType="Entrepôt"
+        prefix="ENT"
+        [allowEditCode]="qrModalAllowEdit"
+        (codeGenerated)="onFormQrGenerated($event)"
+        (closed)="showQrModal = false"
+      ></app-qr-generator-modal>
+    }
   `,
   styles: [`
+    .input-with-scan {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .input-with-scan .form-control {
+      flex: 1;
+      min-width: 120px;
+    }
     .grid-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -301,6 +346,41 @@ export class WarehouseListComponent implements OnInit {
 
   closeModal(): void {
     this.showModal = false;
+  }
+
+  showScannerForForm = false;
+  showQrModal = false;
+  qrModalCode = '';
+  qrModalTitle = '';
+  qrModalSubtitle = '';
+  qrModalAllowEdit = true;
+
+  onFormCodeScanned(code: string): void {
+    this.showScannerForForm = false;
+    this.currentRequest.code = code;
+    this.codeManuallyEdited = true;
+  }
+
+  openQrForForm(): void {
+    this.qrModalCode = this.currentRequest.code || '';
+    this.qrModalTitle = this.currentRequest.name || 'Nouvel Entrepôt';
+    this.qrModalSubtitle = this.currentRequest.location || '';
+    this.qrModalAllowEdit = true;
+    this.showQrModal = true;
+  }
+
+  openQrForWarehouse(w: Warehouse): void {
+    this.qrModalCode = w.code;
+    this.qrModalTitle = w.name;
+    this.qrModalSubtitle = w.location || '';
+    this.qrModalAllowEdit = false;
+    this.showQrModal = true;
+  }
+
+  onFormQrGenerated(code: string): void {
+    this.currentRequest.code = code;
+    this.codeManuallyEdited = true;
+    this.showQrModal = false;
   }
 
   saveWarehouse(): void {

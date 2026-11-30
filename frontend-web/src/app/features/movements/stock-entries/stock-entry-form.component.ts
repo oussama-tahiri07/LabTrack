@@ -19,6 +19,7 @@ import {
   StockEntryItemRequest
 } from '../../../core/models/movement.model';
 import { CodeScannerModalComponent } from '../../../shared/components/code-scanner-modal.component';
+import { QrGeneratorModalComponent } from '../../../shared/components/qr-generator-modal.component';
 
 export interface StagedEntryItem {
   id: string;
@@ -38,7 +39,7 @@ export interface StagedEntryItem {
 @Component({
   selector: 'app-stock-entry-form',
   standalone: true,
-  imports: [CommonModule, FormsModule, CodeScannerModalComponent],
+  imports: [CommonModule, FormsModule, CodeScannerModalComponent, QrGeneratorModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -434,15 +435,32 @@ export interface StagedEntryItem {
 
               <div class="form-group">
                 <label class="form-label">Code Fournisseur * (5 premiers caractères en majuscules)</label>
-                <input
-                  type="text"
-                  class="form-control"
-                  [(ngModel)]="newSupplier.code"
-                  name="suppCode"
-                  (input)="supplierCodeManuallyEdited = true"
-                  placeholder="ex: BOTTU"
-                  required
-                />
+                <div class="input-with-scan">
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="newSupplier.code"
+                    name="suppCode"
+                    (input)="supplierCodeManuallyEdited = true"
+                    placeholder="ex: BOTTU"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="showScannerForSupplierModal = true"
+                  >
+                    Scanner
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="showQrForSupplierModal = true"
+                    title="Générer un QR Code et exporter en PDF"
+                  >
+                    Générer QR
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -554,6 +572,14 @@ export interface StagedEntryItem {
                     (click)="showScannerForArticleModal = true"
                   >
                     Scanner
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="showQrForArticleModal = true"
+                    title="Générer un QR Code et exporter en PDF"
+                  >
+                    Générer QR
                   </button>
                 </div>
               </div>
@@ -802,6 +828,39 @@ export interface StagedEntryItem {
         (codeScanned)="onArticleModalScanned($event)"
         (closed)="showScannerForArticleModal = false"
       ></app-code-scanner-modal>
+    }
+
+    @if (showScannerForSupplierModal) {
+      <app-code-scanner-modal
+        (codeScanned)="onSupplierModalScanned($event)"
+        (closed)="showScannerForSupplierModal = false"
+      ></app-code-scanner-modal>
+    }
+
+    @if (showQrForArticleModal) {
+      <app-qr-generator-modal
+        [code]="newArticle.articleCode"
+        [title]="newArticle.name || 'Nouvel Article'"
+        [subtitle]="newArticle.reference ? 'Réf: ' + newArticle.reference : ''"
+        entityType="Article"
+        prefix="ART"
+        [allowEditCode]="true"
+        (codeGenerated)="onArticleModalQrGenerated($event)"
+        (closed)="showQrForArticleModal = false"
+      ></app-qr-generator-modal>
+    }
+
+    @if (showQrForSupplierModal) {
+      <app-qr-generator-modal
+        [code]="newSupplier.code"
+        [title]="newSupplier.name || 'Nouveau Fournisseur'"
+        [subtitle]="newSupplier.phone || newSupplier.contactPerson || ''"
+        entityType="Fournisseur"
+        prefix="FRN"
+        [allowEditCode]="true"
+        (codeGenerated)="onSupplierModalQrGenerated($event)"
+        (closed)="showQrForSupplierModal = false"
+      ></app-qr-generator-modal>
     }
   `,
   styles: [
@@ -1383,6 +1442,28 @@ export class StockEntryFormComponent implements OnInit {
     this.showScannerForArticleModal = false;
     this.newArticle.articleCode = code.trim().toUpperCase();
     this.toastService.info(`Code scanné : ${code}`);
+  }
+
+  showScannerForSupplierModal = false;
+  showQrForArticleModal = false;
+  showQrForSupplierModal = false;
+
+  onSupplierModalScanned(code: string): void {
+    this.showScannerForSupplierModal = false;
+    this.newSupplier.code = code.trim().toUpperCase();
+    this.supplierCodeManuallyEdited = true;
+    this.toastService.info(`Code fournisseur scanné : ${code}`);
+  }
+
+  onArticleModalQrGenerated(code: string): void {
+    this.showQrForArticleModal = false;
+    this.newArticle.articleCode = code;
+  }
+
+  onSupplierModalQrGenerated(code: string): void {
+    this.showQrForSupplierModal = false;
+    this.newSupplier.code = code;
+    this.supplierCodeManuallyEdited = true;
   }
 
   saveNewArticle(): void {
