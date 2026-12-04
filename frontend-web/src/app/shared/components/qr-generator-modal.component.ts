@@ -74,11 +74,9 @@ import { ToastService } from '../../core/services/toast.service';
 
           <!-- PDF Print Layout Selector -->
           <div class="form-group w-full mt-3">
-            <label class="form-label">Format d'impression PDF</label>
+            <label class="form-label">Format d'impression PDF (QR 2 cm)</label>
             <select class="form-control" [(ngModel)]="selectedLayout">
-              <option value="a4_8">Planche A4 — 8 étiquettes (2 × 4)</option>
-              <option value="a4_24">Planche A4 — 24 petites étiquettes (3 × 8)</option>
-              <option value="a4_single">Page A4 — 1 grande fiche centrée</option>
+              <option value="a4_full">Page A4 Complète (30 étiquettes · 3 × 10)</option>
               <option value="label_60x40">Étiquette Thermique (60 × 40 mm)</option>
             </select>
           </div>
@@ -238,7 +236,7 @@ export class QrGeneratorModalComponent implements OnInit {
 
   editableCode = '';
   qrDataUrl = '';
-  selectedLayout: QrPdfLayout = 'a4_8';
+  selectedLayout: QrPdfLayout = 'a4_full';
   exporting = false;
 
   constructor(

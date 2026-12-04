@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import * as QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
 
-export type QrPdfLayout = 'label_60x40' | 'a4_single' | 'a4_8' | 'a4_24';
+export type QrPdfLayout = 'a4_full' | 'label_60x40';
 
 export interface QrPdfExportOptions {
   code: string;
@@ -35,7 +35,7 @@ export class QrPdfService {
   async generateQrDataUrl(value: string, size: number = 320): Promise<string> {
     return QRCode.toDataURL(value.trim(), {
       width: size,
-      margin: 2,
+      margin: 1,
       errorCorrectionLevel: 'M',
       color: {
         dark: '#0f172a',
@@ -68,47 +68,25 @@ export class QrPdfService {
       return;
     }
 
-    // Standard A4 portrait (210mm x 297mm)
+    // Standard A4 portrait (210mm x 297mm) filled with 2cm QR labels (3 x 10 = 30 labels)
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
       format: 'a4',
     });
 
-    if (options.layout === 'a4_single') {
-      // Large centered card on A4
-      this.drawLabel(doc, qrDataUrl, code, title, subtitle, entityType, 45, 50, 120, 130, true);
-    } else if (options.layout === 'a4_8') {
-      // 2 columns x 4 rows = 8 labels per A4 page
-      const cols = 2;
-      const rows = 4;
-      const marginX = 15;
-      const marginY = 16;
-      const labelW = 90;
-      const labelH = 65;
+    const cols = 3;
+    const rows = 10;
+    const marginX = 9;
+    const marginY = 11;
+    const labelW = 64;
+    const labelH = 27.5;
 
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const x = marginX + c * labelW;
-          const y = marginY + r * labelH;
-          this.drawLabel(doc, qrDataUrl, code, title, subtitle, entityType, x, y, labelW, labelH, true);
-        }
-      }
-    } else {
-      // a4_24: 3 columns x 8 rows = 24 compact labels per A4 page
-      const cols = 3;
-      const rows = 8;
-      const marginX = 9;
-      const marginY = 12.5;
-      const labelW = 64;
-      const labelH = 34;
-
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const x = marginX + c * labelW;
-          const y = marginY + r * labelH;
-          this.drawCompactLabel(doc, qrDataUrl, code, title, x, y, labelW, labelH);
-        }
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = marginX + c * labelW;
+        const y = marginY + r * labelH;
+        this.drawCompactLabel(doc, qrDataUrl, code, title, x, y, labelW, labelH);
       }
     }
 
@@ -136,7 +114,8 @@ export class QrPdfService {
     }
 
     const isSmall = w <= 65;
-    const qrSize = isSmall ? Math.min(w * 0.45, h - 10) : Math.min(w * 0.52, h * 0.55);
+    // Fixed 2 cm (20 mm) wide QR code
+    const qrSize = 20;
 
     if (isSmall) {
       // Side-by-side layout for 60x40mm label
@@ -224,8 +203,10 @@ export class QrPdfService {
     doc.rect(x, y, w, h);
     doc.setLineDashPattern([], 0);
 
-    const qrSize = h - 6;
-    doc.addImage(qrDataUrl, 'PNG', x + 2.5, y + 3, qrSize, qrSize);
+    // Fixed 2 cm (20 mm) wide QR code
+    const qrSize = 20;
+    const qrY = y + (h - qrSize) / 2;
+    doc.addImage(qrDataUrl, 'PNG', x + 2.5, qrY, qrSize, qrSize);
 
     const textX = x + qrSize + 4.5;
     const maxW = w - qrSize - 6.5;
