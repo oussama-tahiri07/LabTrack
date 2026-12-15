@@ -5,7 +5,7 @@
 services:
   # 1. PostgreSQL Database
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: pharma_postgres_db
     restart: unless-stopped
     environment:
