@@ -10,6 +10,7 @@ export interface Batch {
   productCode: string;
   productName: string;
   familyName?: string;
+  subFamilyName?: string;
   batchNumber: string;
   manufacturingDate?: string;
   expiryDate: string;

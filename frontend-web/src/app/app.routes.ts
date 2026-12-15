@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, adminGuard } from './core/guards/auth.guard';
+import { authGuard, adminGuard, managerOrAdminGuard } from './core/guards/auth.guard';
 import { LoginComponent } from './features/auth/login/login.component';
 import { MainLayoutComponent } from './shared/layout/main-layout.component';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
@@ -35,7 +35,11 @@ export const routes: Routes = [
       { path: 'movements/exits', component: StockExitFormComponent },
       { path: 'movements/history', component: MovementHistoryComponent },
       { path: 'batches', component: BatchListComponent },
-      { path: 'inventory/audit', component: InventoryAuditComponent },
+      {
+        path: 'inventory/audit',
+        component: InventoryAuditComponent,
+        canActivate: [managerOrAdminGuard]
+      },
       { path: 'approvals', component: ApprovalListComponent },
       {
         path: 'users',

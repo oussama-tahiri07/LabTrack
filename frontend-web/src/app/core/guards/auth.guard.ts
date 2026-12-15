@@ -26,3 +26,15 @@ export const adminGuard: CanActivateFn = () => {
   return false;
 };
 
+export const managerOrAdminGuard: CanActivateFn = () => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+
+  if (authService.isAuthenticated() && authService.isManagerOrAdmin()) {
+    return true;
+  }
+
+  router.navigate(['/dashboard']);
+  return false;
+};
+

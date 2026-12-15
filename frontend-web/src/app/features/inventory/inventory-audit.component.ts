@@ -1,12 +1,14 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, HostListener, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventoryService } from '../../core/services/inventory.service';
 import { BatchService } from '../../core/services/batch.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { QrPdfService, VerificationSessionPdfItem } from '../../core/services/qr-pdf.service';
 import { Batch } from '../../core/models/batch.model';
 import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
+import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 interface AuditSessionEntry {
   batchId: string;
@@ -22,19 +24,36 @@ interface AuditSessionEntry {
   checkedAt: Date;
 }
 
+interface VerificationModalItem extends VerificationSessionPdfItem {
+  batchId: string;
+  lastScannedAt: Date;
+}
+
 @Component({
   selector: 'app-inventory-audit',
   standalone: true,
-  imports: [CommonModule, FormsModule, CodeScannerModalComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    CodeScannerModalComponent,
+    QrGeneratorModalComponent,
+  ],
   template: `
     <div class="page-header">
       <div>
         <h1 class="page-title">Audit d'Inventaire & Réconciliation</h1>
         <p class="page-subtitle">
-          Vérification physique par scan d'article et sélection de lot, contrôle par emplacement et calibration des écarts
+          Vérification physique par scan de lot (N° Lot), contrôle par emplacement et calibration des écarts
         </p>
       </div>
       <div class="header-actions">
+        <button class="btn btn-secondary" (click)="openVerificationSessionModal()">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+          Session de vérification
+        </button>
         <button class="btn btn-primary" (click)="showScanner = true">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M3 7V5a2 2 0 0 1 2-2h2" />
@@ -43,7 +62,7 @@ interface AuditSessionEntry {
             <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
             <line x1="7" y1="12" x2="17" y2="12" />
           </svg>
-          Scanner un Article pour Audit
+          Scanner un Lot / Article
         </button>
       </div>
     </div>
@@ -54,7 +73,7 @@ interface AuditSessionEntry {
     <div class="card mb-4 filter-card">
       <div class="audit-toolbar">
         <div class="toolbar-group flex-1">
-          <label class="form-label text-xs">Code Article / N° de Lot / Désignation (Scan ou Douchette USB)</label>
+          <label class="form-label text-xs">N° de Lot / Code Article / Désignation (Scan ou Douchette USB)</label>
           <div class="input-with-scan">
             <input
               type="text"
@@ -62,7 +81,7 @@ interface AuditSessionEntry {
               [(ngModel)]="searchQuery"
               (ngModelChange)="onSearchChange()"
               (keyup.enter)="onQuickScanEnter()"
-              placeholder="Scanner ou saisir un code article, nom ou N° de lot..."
+              placeholder="Scanner ou saisir un N° de lot, code article ou nom..."
             />
             <button type="button" class="btn btn-secondary" (click)="showScanner = true">
               Caméra
@@ -98,7 +117,7 @@ interface AuditSessionEntry {
       <div class="card mb-4 verify-panel">
         <div class="verify-panel-header">
           <div>
-            <span class="badge badge-info">ARTICLE / CODE IDENTIFIÉ : {{ scannedTargetCode }}</span>
+            <span class="badge badge-info">CODE / LOT IDENTIFIÉ : {{ scannedTargetCode }}</span>
             <h2 class="verify-title">
               {{ matchedBatchesForScan[0].articleName || matchedBatchesForScan[0].productName }}
             </h2>
@@ -236,7 +255,7 @@ interface AuditSessionEntry {
               }
 
               <button type="button" class="btn btn-secondary" (click)="showScanner = true">
-                Scanner le Produit Suivant
+                Scanner le Lot Suivant
               </button>
             </div>
           </div>
@@ -372,6 +391,18 @@ interface AuditSessionEntry {
                   </td>
                   <td>
                     <div class="action-buttons">
+                      <button
+                        type="button"
+                        class="btn-icon btn-icon-edit"
+                        (click)="openQrForBatch(b)"
+                        title="Générer QR du Lot / Imprimer PDF"
+                        aria-label="QR Lot"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+                          <path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h3"/>
+                        </svg>
+                      </button>
                       <button class="btn btn-secondary btn-sm" (click)="inspectBatch(b)">
                         Vérifier
                       </button>
@@ -389,6 +420,171 @@ interface AuditSessionEntry {
         </table>
       </div>
     </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL : Session de Vérification (Scan multi-lots -> Export PDF)       -->
+    <!-- ===================================================================== -->
+    @if (showVerificationModal) {
+      <div class="modal-backdrop">
+        <div class="modal-card modal-xl">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title">Session de vérification (Comptage par Lot)</h2>
+              <p class="text-xs text-muted">
+                Scannez les articles un par un : chaque scan incrémente automatiquement le compteur du N° de Lot correspondant. Aucune donnée n'est modifiée en base.
+              </p>
+            </div>
+            <button class="close-btn" (click)="closeVerificationSessionModal()">&times;</button>
+          </div>
+
+          <!-- Scan Bar inside Verification Session -->
+          <div class="session-scan-bar">
+            <div class="input-with-scan flex-1">
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="verificationScanInput"
+                (keyup.enter)="handleVerificationManualScan()"
+                placeholder="Écoute douchette USB (Entrée auto) ou utilisez la caméra..."
+                autofocus
+              />
+              <button
+                type="button"
+                class="btn btn-primary"
+                (click)="showScannerForSession = true"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                  <line x1="7" y1="12" x2="17" y2="12" />
+                </svg>
+                Scanner Caméra (Continu)
+              </button>
+            </div>
+
+            <div class="session-kpis">
+              <span class="badge badge-info">{{ verificationSessionItems.length }} lot(s)</span>
+              <span class="badge badge-purple">{{ totalVerificationScanned }} unité(s) scannée(s)</span>
+            </div>
+          </div>
+
+          <div class="modal-body-scroll">
+            @if (verificationSessionItems.length === 0) {
+              <div class="empty-session-box">
+                <p>Aucun article scanné pour l'instant.</p>
+                <p class="text-xs text-muted">
+                  Cliquez sur <strong>Scanner Caméra</strong> ou utilisez votre douchette USB sur le QR code d'un lot.
+                </p>
+              </div>
+            } @else {
+              <div class="table-responsive">
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th>N° de Lot</th>
+                      <th>Article</th>
+                      <th>Emplacement</th>
+                      <th>Péremption</th>
+                      <th class="text-right">Théorique</th>
+                      <th class="text-center">Quantité Scannée</th>
+                      <th class="text-right">Écart</th>
+                      <th class="text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (it of verificationSessionItems; track it.batchNumber) {
+                      <tr [class.highlight-recent]="lastIncrementedLot === it.batchNumber">
+                        <td><span class="font-mono font-bold">{{ it.batchNumber }}</span></td>
+                        <td>
+                          <div class="font-bold">{{ it.articleName }}</div>
+                          <div class="text-xs text-muted">{{ it.articleCode }}</div>
+                        </td>
+                        <td><span class="badge badge-info">{{ it.storageLocation }}</span></td>
+                        <td>{{ it.expiryDate }}</td>
+                        <td class="text-right">{{ it.theoreticalQty }}</td>
+                        <td class="text-center">
+                          <div class="qty-stepper inline-stepper">
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-xs"
+                              (click)="adjustVerificationItem(it, -1)"
+                              [disabled]="it.scannedCount <= 1"
+                            >
+                              −
+                            </button>
+                            <span class="font-bold count-pill">{{ it.scannedCount }}</span>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-xs"
+                              (click)="adjustVerificationItem(it, 1)"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </td>
+                        <td class="text-right font-bold">
+                          <span
+                            [class.text-success]="it.scannedCount - it.theoreticalQty === 0"
+                            [class.text-danger]="it.scannedCount - it.theoreticalQty < 0"
+                            [class.text-warning]="it.scannedCount - it.theoreticalQty > 0"
+                          >
+                            {{
+                              it.scannedCount - it.theoreticalQty > 0
+                                ? '+' + (it.scannedCount - it.theoreticalQty)
+                                : (it.scannedCount - it.theoreticalQty)
+                            }}
+                          </span>
+                        </td>
+                        <td class="text-center">
+                          <button
+                            type="button"
+                            class="btn-icon btn-icon-delete"
+                            (click)="removeVerificationItem(it.batchNumber)"
+                            title="Retirer ce lot de la session"
+                          >
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                              <polyline points="3 6 5 6 21 6" />
+                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            </svg>
+                          </button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+
+          <div class="modal-footer session-footer">
+            <span class="text-xs text-muted">
+              Note : Aucune modification n'est enregistrée dans la base de données.
+            </span>
+            <div class="header-actions">
+              <button type="button" class="btn btn-secondary" (click)="closeVerificationSessionModal()">
+                Fermer sans PDF
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary"
+                (click)="exportVerificationPdfAndClose()"
+                [disabled]="verificationSessionItems.length === 0"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="12" y1="18" x2="12" y2="12" />
+                  <polyline points="9 15 12 18 15 15" />
+                </svg>
+                Générer PDF & Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
 
     <!-- Reconciliation Modal (Direct Manual Adjustment) -->
     @if (showModal && selectedBatch) {
@@ -436,12 +632,36 @@ interface AuditSessionEntry {
       </div>
     }
 
-    <!-- Barcode / QR Scanner Modal -->
+    <!-- Barcode / QR Scanner Modal (Main Audit Page) -->
     @if (showScanner) {
       <app-code-scanner-modal
         (codeScanned)="onArticleScanned($event)"
         (closed)="showScanner = false"
       ></app-code-scanner-modal>
+    }
+
+    <!-- Barcode / QR Scanner Modal (Inside Session de Vérification - Continuous Listener) -->
+    @if (showScannerForSession) {
+      <app-code-scanner-modal
+        [continuous]="true"
+        (codeScanned)="onSessionLotScanned($event)"
+        (closed)="showScannerForSession = false"
+      ></app-code-scanner-modal>
+    }
+
+    <!-- QR Generator Modal for Batch -->
+    @if (showQrModal) {
+      <app-qr-generator-modal
+        [code]="qrModalCode"
+        [title]="qrModalTitle"
+        [familyName]="qrModalFamilyName"
+        [subFamilyName]="qrModalSubFamilyName"
+        [subtitle]="qrModalSubtitle"
+        entityType="Lot"
+        prefix="LOT"
+        [allowEditCode]="false"
+        (closed)="showQrModal = false"
+      ></app-qr-generator-modal>
     }
   `,
   styles: [`
@@ -572,6 +792,15 @@ interface AuditSessionEntry {
       align-items: center;
       gap: 6px;
     }
+    .inline-stepper {
+      justify-content: center;
+    }
+    .count-pill {
+      min-width: 34px;
+      display: inline-block;
+      text-align: center;
+      font-size: 0.95rem;
+    }
     .qty-input {
       width: 110px;
       text-align: center;
@@ -585,10 +814,60 @@ interface AuditSessionEntry {
       margin-top: 12px;
     }
 
+    /* Verification Session Modal */
+    .modal-xl {
+      max-width: 960px;
+      width: 95%;
+    }
+    .session-scan-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
+    .session-kpis {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .modal-body-scroll {
+      max-height: 55vh;
+      overflow-y: auto;
+      border-top: 1px solid var(--border-color);
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 14px;
+    }
+    .empty-session-box {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .highlight-recent {
+      background-color: #ecfdf5 !important;
+      transition: background-color 0.4s ease;
+    }
+    .session-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
     .action-buttons {
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
+      align-items: center;
     }
     .row-verified {
       background-color: #f0fdf4;
@@ -609,6 +888,7 @@ interface AuditSessionEntry {
     .text-success { color: #15803d; }
     .text-danger { color: #dc2626; }
     .text-warning { color: #d97706; }
+    .text-right { text-align: right; }
     .font-mono { font-family: monospace; }
     .font-bold { font-weight: 600; }
     .text-base { font-size: 0.9375rem; }
@@ -639,6 +919,23 @@ export class InventoryAuditComponent implements OnInit {
 
   sessionAuditLog: AuditSessionEntry[] = [];
 
+  // Verification Session Modal (temporary, non-DB, PDF export)
+  showVerificationModal = false;
+  showScannerForSession = false;
+  verificationScanInput = '';
+  verificationSessionItems: VerificationModalItem[] = [];
+  lastIncrementedLot = '';
+  private hidScanBuffer = '';
+  private hidScanTimeout: any = null;
+
+  // Batch QR Modal
+  showQrModal = false;
+  qrModalCode = '';
+  qrModalTitle = '';
+  qrModalFamilyName = '';
+  qrModalSubFamilyName = '';
+  qrModalSubtitle = '';
+
   // Direct Modal Reconciliation State
   showModal = false;
   selectedBatch: Batch | null = null;
@@ -649,7 +946,8 @@ export class InventoryAuditComponent implements OnInit {
     private batchService: BatchService,
     private inventoryService: InventoryService,
     public authService: AuthService,
-    private toastService: ToastService
+    private toastService: ToastService,
+    private qrPdfService: QrPdfService
   ) {}
 
   ngOnInit(): void {
@@ -693,6 +991,171 @@ export class InventoryAuditComponent implements OnInit {
     return Number(this.auditCountedQty || 0) - this.getBatchQty(this.activeAuditBatch);
   }
 
+  get totalVerificationScanned(): number {
+    return this.verificationSessionItems.reduce((sum, item) => sum + item.scannedCount, 0);
+  }
+
+  // =========================================================================
+  // Global 2D USB / Bluetooth HID Scanner Listener (works even without focus)
+  // =========================================================================
+  @HostListener('document:keydown', ['$event'])
+  onDocumentKeyDown(event: KeyboardEvent): void {
+    if (!this.showVerificationModal || this.showScannerForSession) return;
+
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase();
+    // If focus is already inside an input/textarea/select, let the input handle it directly
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      return;
+    }
+
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+
+    if (event.key === 'Enter') {
+      if (this.hidScanBuffer.trim().length >= 2) {
+        event.preventDefault();
+        const code = this.hidScanBuffer.trim();
+        this.hidScanBuffer = '';
+        if (this.hidScanTimeout) {
+          clearTimeout(this.hidScanTimeout);
+          this.hidScanTimeout = null;
+        }
+        this.processVerificationScan(code);
+      }
+      return;
+    }
+
+    if (event.key.length === 1) {
+      this.hidScanBuffer += event.key;
+      if (this.hidScanTimeout) {
+        clearTimeout(this.hidScanTimeout);
+      }
+      // Reset buffer if typing stops for >300ms (2D scanners send all chars in <50ms)
+      this.hidScanTimeout = setTimeout(() => {
+        this.hidScanBuffer = '';
+      }, 300);
+    }
+  }
+
+  // =========================================================================
+  // Verification Session Modal (No DB Save -> Export PDF & Close)
+  // =========================================================================
+  openVerificationSessionModal(): void {
+    this.verificationSessionItems = [];
+    this.verificationScanInput = '';
+    this.lastIncrementedLot = '';
+    this.showVerificationModal = true;
+  }
+
+  closeVerificationSessionModal(): void {
+    this.showVerificationModal = false;
+    this.showScannerForSession = false;
+    this.verificationSessionItems = [];
+    this.verificationScanInput = '';
+    this.lastIncrementedLot = '';
+  }
+
+  handleVerificationManualScan(): void {
+    const code = this.verificationScanInput.trim();
+    if (!code) return;
+    this.verificationScanInput = '';
+    this.processVerificationScan(code);
+  }
+
+  onSessionLotScanned(code: string): void {
+    this.processVerificationScan(code);
+  }
+
+  private processVerificationScan(rawCode: string): void {
+    const clean = rawCode.trim();
+    if (!clean) return;
+    const q = clean.toLowerCase();
+
+    // Match by N° de Lot (batchNumber) first
+    const matchedBatch = this.batches.find(
+      (b) => (b.batchNumber || '').trim().toLowerCase() === q
+    );
+
+    if (!matchedBatch) {
+      this.toastService.warning(`Aucun lot enregistré ne correspond au code "${clean}".`);
+      return;
+    }
+
+    const existing = this.verificationSessionItems.find(
+      (it) => it.batchNumber.toLowerCase() === matchedBatch.batchNumber.toLowerCase()
+    );
+
+    if (existing) {
+      existing.scannedCount += 1;
+      existing.lastScannedAt = new Date();
+      this.lastIncrementedLot = existing.batchNumber;
+      this.toastService.info(
+        `+1 → Lot ${existing.batchNumber} (Total : ${existing.scannedCount})`
+      );
+    } else {
+      const newItem: VerificationModalItem = {
+        batchId: matchedBatch.id,
+        batchNumber: matchedBatch.batchNumber,
+        articleName: matchedBatch.articleName || matchedBatch.productName,
+        articleCode: matchedBatch.articleCode || matchedBatch.productCode,
+        storageLocation: matchedBatch.storageLocation || 'Zone Principale',
+        expiryDate: matchedBatch.expiryDate,
+        theoreticalQty: this.getBatchQty(matchedBatch),
+        scannedCount: 1,
+        lastScannedAt: new Date(),
+      };
+      this.verificationSessionItems = [newItem, ...this.verificationSessionItems];
+      this.lastIncrementedLot = newItem.batchNumber;
+      this.toastService.success(
+        `Lot ${newItem.batchNumber} (${newItem.articleName}) ajouté : 1`
+      );
+    }
+  }
+
+  adjustVerificationItem(item: VerificationModalItem, delta: number): void {
+    const next = item.scannedCount + delta;
+    if (next >= 1) {
+      item.scannedCount = next;
+    }
+  }
+
+  removeVerificationItem(batchNumber: string): void {
+    this.verificationSessionItems = this.verificationSessionItems.filter(
+      (it) => it.batchNumber !== batchNumber
+    );
+  }
+
+  exportVerificationPdfAndClose(): void {
+    if (this.verificationSessionItems.length === 0) return;
+
+    const user = this.authService.getUser();
+    const operator = user?.fullName || user?.username || 'Opérateur';
+
+    this.qrPdfService.exportVerificationSessionPdf(
+      this.verificationSessionItems,
+      operator
+    );
+    this.toastService.success(
+      'Rapport PDF de la session généré ! Aucune donnée n\'a été enregistrée en base.'
+    );
+    this.closeVerificationSessionModal();
+  }
+
+  // =========================================================================
+  // Batch QR Modal
+  // =========================================================================
+  openQrForBatch(b: Batch): void {
+    this.qrModalCode = b.batchNumber;
+    this.qrModalTitle = b.articleName || b.productName;
+    this.qrModalFamilyName = b.familyName || '';
+    this.qrModalSubFamilyName = b.subFamilyName || '';
+    this.qrModalSubtitle = `Pér: ${b.expiryDate} · ${b.storageLocation || 'Zone Principale'}`;
+    this.showQrModal = true;
+  }
+
+  // =========================================================================
+  // Main Audit Search & Calibration
+  // =========================================================================
   onSearchChange(): void {
     this.applyFilters();
   }
@@ -753,7 +1216,7 @@ export class InventoryAuditComponent implements OnInit {
       const artCode = (b.articleCode || b.productCode || '').toLowerCase();
       const artName = (b.articleName || b.productName || '').toLowerCase();
       const lotNum = (b.batchNumber || '').toLowerCase();
-      return artCode === q || lotNum === q || artCode.includes(q) || artName.includes(q);
+      return lotNum === q || artCode === q || lotNum.includes(q) || artCode.includes(q) || artName.includes(q);
     });
 
     if (this.matchedBatchesForScan.length > 0) {
@@ -767,8 +1230,8 @@ export class InventoryAuditComponent implements OnInit {
   }
 
   inspectBatch(b: Batch): void {
-    this.scannedTargetCode = b.articleCode || b.productCode || b.batchNumber;
-    this.searchQuery = this.scannedTargetCode;
+    this.scannedTargetCode = b.batchNumber;
+    this.searchQuery = b.batchNumber;
     this.applyFilters();
     this.refreshScannedMatches();
     this.selectAuditBatch(b);

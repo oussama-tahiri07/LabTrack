@@ -1,5 +1,6 @@
 package com.pharma.stock.batch;
 
+import com.pharma.stock.balance.StockBalance;
 import com.pharma.stock.balance.StockBalanceRepository;
 import com.pharma.stock.batch.dto.BatchResponse;
 import com.pharma.stock.common.ResourceNotFoundException;
@@ -104,12 +105,14 @@ public class BatchService {
         String artCode = art != null ? art.getArticleCode() : "N/A";
         String artName = art != null ? art.getName() : "Article inconnu";
         String famName = (art != null && art.getFamily() != null) ? art.getFamily().getName() : null;
+        String subFamName = (art != null && art.getSubFamily() != null) ? art.getSubFamily().getName() : null;
 
         int initQty = b.getInitialQuantity() != null && b.getInitialQuantity() > 0
                 ? b.getInitialQuantity()
                 : (currentStock != null ? currentStock.intValue() : 0);
 
         String batchStatus = b.getStatus() != null ? b.getStatus() : "ACTIVE";
+        String storageLocation = resolveStorageLocation(b.getId());
 
         return BatchResponse.builder()
                 .id(b.getId())
@@ -117,6 +120,7 @@ public class BatchService {
                 .articleCode(artCode)
                 .articleName(artName)
                 .familyName(famName)
+                .subFamilyName(subFamName)
                 // Backward compatibility aliases
                 .productId(artId)
                 .productCode(artCode)
@@ -127,7 +131,7 @@ public class BatchService {
                 .qualityStatus(b.getQualityStatus())
                 .status(batchStatus)
                 .initialQuantity(initQty)
-                .storageLocation("Zone Principale")
+                .storageLocation(storageLocation)
                 .currentStock(currentStock != null ? currentStock : BigDecimal.ZERO)
                 .currentQuantity(currentStock != null ? currentStock.intValue() : 0)
                 .expired(b.isExpired())
@@ -135,5 +139,26 @@ public class BatchService {
                 .createdAt(b.getCreatedAt())
                 .updatedAt(b.getUpdatedAt())
                 .build();
+    }
+
+    private String resolveStorageLocation(UUID batchId) {
+        List<StockBalance> balances = stockBalanceRepository.findByBatchId(batchId);
+        List<StockBalance> active = balances.stream()
+                .filter(sb -> sb.getQuantity() != null && sb.getQuantity().compareTo(BigDecimal.ZERO) > 0)
+                .collect(Collectors.toList());
+        List<StockBalance> source = active.isEmpty() ? balances : active;
+
+        String loc = source.stream()
+                .filter(sb -> sb.getWarehouseRow() != null)
+                .map(sb -> {
+                    var row = sb.getWarehouseRow();
+                    String wh = row.getWarehouse() != null ? row.getWarehouse().getName() : "";
+                    String rName = row.getRowName() != null ? row.getRowName() : row.getRowCode();
+                    return wh.isBlank() ? rName : wh + " · " + rName;
+                })
+                .distinct()
+                .collect(Collectors.joining(", "));
+
+        return loc.isBlank() ? "Zone Principale" : loc;
     }
 }

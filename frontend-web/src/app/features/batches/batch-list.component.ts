@@ -5,11 +5,12 @@ import { BatchService } from '../../core/services/batch.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { Batch, BatchStatus } from '../../core/models/batch.model';
+import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 @Component({
   selector: 'app-batch-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, QrGeneratorModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -30,12 +31,12 @@ import { Batch, BatchStatus } from '../../core/models/batch.model';
             <tr>
               <th>N° de Lot</th>
               <th>Article</th>
-              <th>Date Fab.</th>
               <th>Date Péremption</th>
               <th>Qté Initiale</th>
               <th>Qté Disponible</th>
               <th>Emplacement</th>
               <th>Statut</th>
+              <th>QR Lot</th>
               @if (authService.isManagerOrAdmin()) {
                 <th>Modifier Statut</th>
               }
@@ -54,7 +55,6 @@ import { Batch, BatchStatus } from '../../core/models/batch.model';
                     <div class="font-bold">{{ b.articleName || b.productName }}</div>
                     <div class="text-xs text-muted">{{ b.articleCode || b.productCode }}</div>
                   </td>
-                  <td>{{ b.manufacturingDate || '—' }}</td>
                   <td>
                     <div class="font-bold" [ngClass]="b.daysUntilExpiry <= 30 ? 'text-danger' : ''">
                       {{ b.expiryDate }}
@@ -74,6 +74,20 @@ import { Batch, BatchStatus } from '../../core/models/batch.model';
                   <td><span class="badge badge-info">{{ b.storageLocation || 'Zone Principale' }}</span></td>
                   <td>
                     <span class="badge" [ngClass]="getStatusBadge(b.status || 'ACTIVE')">{{ formatBatchStatus(b.status || 'ACTIVE') }}</span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn-icon btn-icon-edit"
+                      (click)="openQrForBatch(b)"
+                      title="Générer QR du Lot / Imprimer PDF"
+                      aria-label="QR Code Lot"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+                        <path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h3"/>
+                      </svg>
+                    </button>
                   </td>
                   @if (authService.isManagerOrAdmin()) {
                     <td>
@@ -236,6 +250,20 @@ import { Batch, BatchStatus } from '../../core/models/batch.model';
           </div>
         </div>
       </div>
+    }
+
+    @if (showQrModal) {
+      <app-qr-generator-modal
+        [code]="qrModalCode"
+        [title]="qrModalTitle"
+        [familyName]="qrModalFamilyName"
+        [subFamilyName]="qrModalSubFamilyName"
+        [subtitle]="qrModalSubtitle"
+        entityType="Lot"
+        prefix="LOT"
+        [allowEditCode]="false"
+        (closed)="showQrModal = false"
+      ></app-qr-generator-modal>
     }
   `,
   styles: [`
@@ -578,6 +606,22 @@ export class BatchListComponent implements OnInit {
       case 'ACTIVE': return 'btn-primary';
       default: return 'btn-primary';
     }
+  }
+
+  showQrModal = false;
+  qrModalCode = '';
+  qrModalTitle = '';
+  qrModalFamilyName = '';
+  qrModalSubFamilyName = '';
+  qrModalSubtitle = '';
+
+  openQrForBatch(b: Batch): void {
+    this.qrModalCode = b.batchNumber;
+    this.qrModalTitle = b.articleName || b.productName;
+    this.qrModalFamilyName = b.familyName || '';
+    this.qrModalSubFamilyName = b.subFamilyName || '';
+    this.qrModalSubtitle = `Pér: ${b.expiryDate} · ${b.storageLocation || 'Zone Principale'}`;
+    this.showQrModal = true;
   }
 }
 

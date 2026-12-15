@@ -804,9 +804,16 @@ public class StockMovementService {
         stockEntryRepository.save(entry);
     }
 
+    private boolean isAdjointUser(User user) {
+        return user != null && (user.getRole() == Role.ROLE_ADJOINT || user.getRole() == Role.ROLE_EMPLOYEE);
+    }
+
     @Transactional(readOnly = true)
     public List<StockEntryResponse> getAllEntries() {
+        User currentUser = getCurrentUser();
+        boolean restrictToOwn = isAdjointUser(currentUser);
         return stockEntryRepository.findAll().stream()
+                .filter(e -> !restrictToOwn || (e.getCreatedBy() != null && e.getCreatedBy().getId().equals(currentUser.getId())))
                 .sorted(Comparator.comparing(StockEntry::getEntryDate).reversed())
                 .map(this::mapToEntryResponse)
                 .collect(Collectors.toList());
@@ -826,7 +833,10 @@ public class StockMovementService {
 
     @Transactional(readOnly = true)
     public List<StockExitResponse> getAllExits() {
+        User currentUser = getCurrentUser();
+        boolean restrictToOwn = isAdjointUser(currentUser);
         return stockExitRepository.findAll().stream()
+                .filter(e -> !restrictToOwn || (e.getCreatedBy() != null && e.getCreatedBy().getId().equals(currentUser.getId())))
                 .sorted(Comparator.comparing(StockExit::getExitDate).reversed())
                 .map(this::mapToExitResponse)
                 .collect(Collectors.toList());
@@ -844,9 +854,14 @@ public class StockMovementService {
 
     @Transactional(readOnly = true)
     public List<MovementHistoryDto> getUnifiedMovementHistory(int limit) {
+        User currentUser = getCurrentUser();
+        boolean restrictToOwn = isAdjointUser(currentUser);
         List<MovementHistoryDto> history = new ArrayList<>();
 
         for (StockEntry entry : stockEntryRepository.findAll()) {
+            if (restrictToOwn && (entry.getCreatedBy() == null || !entry.getCreatedBy().getId().equals(currentUser.getId()))) {
+                continue;
+            }
             for (StockEntryItem item : entry.getItems()) {
                 Article article = item.getBatch().getArticle();
                 String rowDesc = item.getWarehouseRow() != null ? item.getWarehouseRow().getRowName() : "—";
@@ -870,6 +885,9 @@ public class StockMovementService {
         }
 
         for (StockExit exit : stockExitRepository.findAll()) {
+            if (restrictToOwn && (exit.getCreatedBy() == null || !exit.getCreatedBy().getId().equals(currentUser.getId()))) {
+                continue;
+            }
             for (StockExitItem item : exit.getItems()) {
                 Article article = item.getBatch().getArticle();
                 String rowDesc = item.getWarehouseRow() != null ? item.getWarehouseRow().getRowName() : "—";

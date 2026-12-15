@@ -23,6 +23,7 @@ export interface StagedExitItem {
   unitOfMeasure: string;
   batchId?: string;
   batchNumber?: string;
+  storageLocation?: string;
   pickingStrategy?: PickingStrategy;
   pickingStrategyLabel?: string;
   quantity: number;
@@ -53,14 +54,15 @@ export interface StagedExitItem {
           }
         </div>
 
-        @if (authService.isAdjoint()) {
+        <!--@if (authService.isAdjoint()) {
           <div class="adjoint-notice-banner mb-4">
             <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             <div>
               <strong>Mode Adjoint :</strong> Cette sortie est enregistrée de manière <strong>temporaire</strong>. Un Administrateur doit la confirmer sous 24 heures. En l'absence de confirmation, la sortie deviendra <strong>invalide et annulée (VOID)</strong> et le stock sera intégralement restitué.
             </div>
           </div>
-        }
+        }-->
+        <br>
 
         <form (ngSubmit)="submitExit()">
           <!-- Header Information -->
@@ -117,7 +119,7 @@ export interface StagedExitItem {
                   <option value="">(Attribution Automatique) Selon la stratégie ci-dessous</option>
                   @for (b of availableBatches; track b.id) {
                     <option [value]="b.id">
-                      Lot: {{ b.batchNumber }} (Stock: {{ b.currentStock || b.currentQuantity }} · Pér: {{ b.expiryDate }} · [{{ b.qualityStatus || 'CONFORME' }}])
+                      Lot: {{ b.batchNumber }} · {{ b.storageLocation || 'Zone Principale' }} (Stock: {{ b.currentStock || b.currentQuantity }} · Pér: {{ b.expiryDate }})
                     </option>
                   }
                 </select>
@@ -166,6 +168,46 @@ export interface StagedExitItem {
                 Ajouter cet article au Bon de Sortie
               </button>
             </div>
+            <br>
+
+            <!-- Emplacement & Ordre de Sortie Recommandé (FEFO) -->
+            @if (selectedArticle && availableBatches.length > 0) {
+              <div class="picking-order-box mt-3">
+                <div class="picking-order-header">
+                  <span class="font-bold text-xs uppercase tracking-wider">
+                    Emplacements & Ordre de Sortie (À prélever en premier)
+                  </span>
+                  <span class="text-xs text-muted">{{ availableBatches.length }} lot(s) disponible(s)</span>
+                </div>
+                <div class="picking-order-list">
+                  @for (b of availableBatches; track b.id; let idx = $index) {
+                    <div
+                      class="picking-lot-row"
+                      [class.picking-first]="idx === 0 && !item.batchId"
+                      [class.picking-selected]="item.batchId === b.id"
+                    >
+                      <div class="picking-lot-left">
+                        @if (idx === 0 && !item.batchId) {
+                          <span class="badge badge-success">#1 À sortir en 1er</span>
+                        } @else if (item.batchId === b.id) {
+                          <span class="badge badge-purple">Lot sélectionné</span>
+                        } @else {
+                          <span class="badge badge-secondary">#{{ idx + 1 }}</span>
+                        }
+                        <span class="font-mono font-bold">{{ b.batchNumber }}</span>
+                        <span class="badge badge-info">
+                          📍 {{ b.storageLocation || 'Zone Principale' }}
+                        </span>
+                      </div>
+                      <div class="picking-lot-right text-xs">
+                        <span>Pér: <strong>{{ b.expiryDate }}</strong></span>
+                        <span>Stock: <strong>{{ b.currentStock ?? b.currentQuantity }}</strong></span>
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
           </div>
 
           <!-- Staged Exit Items Grid -->
@@ -192,6 +234,7 @@ export interface StagedExitItem {
                       <th style="width: 40px">#</th>
                       <th>Article</th>
                       <th>Attribution du Lot / Règle</th>
+                      <th>Emplacement à Prélever</th>
                       <th class="text-right">Quantité à Sortir</th>
                       <th class="text-center" style="width: 60px">Action</th>
                     </tr>
@@ -210,6 +253,9 @@ export interface StagedExitItem {
                           } @else {
                             <span class="badge badge-secondary">{{ se.pickingStrategyLabel || se.pickingStrategy }}</span>
                           }
+                        </td>
+                        <td>
+                          <span class="badge badge-info">{{ se.storageLocation || 'Zone Principale' }}</span>
                         </td>
                         <td class="text-right font-bold text-danger">
                           -{{ se.quantity }} {{ se.unitOfMeasure }}
@@ -232,7 +278,7 @@ export interface StagedExitItem {
                   </tbody>
                   <tfoot>
                     <tr class="staged-summary-row">
-                      <td colspan="3" class="text-right font-bold">Total Articles à Déstocker :</td>
+                      <td colspan="4" class="text-right font-bold">Total Articles à Déstocker :</td>
                       <td class="text-right font-bold text-lg text-danger">-{{ totalExitQuantity }}</td>
                       <td></td>
                     </tr>
@@ -324,6 +370,9 @@ export interface StagedExitItem {
                     @for (it of exit.items; track it.id) {
                       <div class="exit-item-badge">
                         <strong>{{ it.articleName || it.productName }}</strong> (Lot: {{ it.batchNumber }})
+                        @if (it.warehouseName || it.rowName) {
+                          <span class="badge badge-info ml-1">{{ it.warehouseName }}{{ it.rowName ? ' · ' + it.rowName : '' }}</span>
+                        }
                         <span class="badge badge-danger ml-2">-{{ it.quantity }}</span>
                         @if (it.pickingStrategy) {
                           <span class="badge badge-secondary ml-1">{{ it.pickingStrategy }}</span>
@@ -531,6 +580,54 @@ export interface StagedExitItem {
         width: 100%;
         justify-content: center;
       }
+    }
+
+    /* Emplacement & Picking Order Preview */
+    .picking-order-box {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .picking-order-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px dashed #e2e8f0;
+    }
+    .picking-order-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .picking-lot-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    .picking-lot-row.picking-first {
+      background: #f0fdf4;
+      border-color: #86efac;
+    }
+    .picking-lot-row.picking-selected {
+      background: #f5f3ff;
+      border-color: #c4b5fd;
+    }
+    .picking-lot-left,
+    .picking-lot-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
   `]
 })
@@ -764,6 +861,9 @@ export class StockExitFormComponent implements OnInit {
       unitOfMeasure: this.selectedArticle.unitOfMeasure || 'unités',
       batchId: this.item.batchId || undefined,
       batchNumber: selectedBatch ? selectedBatch.batchNumber : undefined,
+      storageLocation: selectedBatch
+        ? (selectedBatch.storageLocation || 'Zone Principale')
+        : this.computeRecommendedLocations(Number(this.item.quantity)),
       pickingStrategy: !this.item.batchId ? this.item.pickingStrategy : undefined,
       pickingStrategyLabel: stratObj ? stratObj.label : undefined,
       quantity: Number(this.item.quantity),
@@ -784,6 +884,23 @@ export class StockExitFormComponent implements OnInit {
   removeStagedItem(id: string): void {
     this.stagedExitItems = this.stagedExitItems.filter((i) => i.id !== id);
     this.toastService.info('Ligne retirée du Bon de Sortie.');
+  }
+
+  private computeRecommendedLocations(requestedQty: number): string {
+    if (!this.availableBatches || this.availableBatches.length === 0) {
+      return 'Zone Principale';
+    }
+    let remaining = requestedQty;
+    const parts: string[] = [];
+    for (const b of this.availableBatches) {
+      if (remaining <= 0) break;
+      const avail = b.currentStock ?? b.currentQuantity ?? 0;
+      if (avail <= 0) continue;
+      const loc = b.storageLocation || 'Zone Principale';
+      parts.push(`${loc} (Lot ${b.batchNumber})`);
+      remaining -= avail;
+    }
+    return parts.length > 0 ? parts.join(' -> ') : (this.availableBatches[0].storageLocation || 'Zone Principale');
   }
 
   clearAllStaged(): void {

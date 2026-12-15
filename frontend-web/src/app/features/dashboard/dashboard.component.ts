@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 import { DashboardService } from '../../core/services/dashboard.service';
 import { InventoryService } from '../../core/services/inventory.service';
 import { BatchService } from '../../core/services/batch.service';
@@ -12,6 +13,7 @@ import { ApprovalService } from '../../core/services/approval.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { ConfirmDialogService } from '../../core/services/confirm-dialog.service';
+import { QrPdfService } from '../../core/services/qr-pdf.service';
 import { DashboardStats, StockAlert } from '../../core/models/dashboard.model';
 import { Batch } from '../../core/models/batch.model';
 import { Family } from '../../core/models/family.model';
@@ -24,7 +26,6 @@ import {
 } from '../../core/models/article.model';
 import { ApprovalRequestResponse } from '../../core/models/approval.model';
 import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
-import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 @Component({
   selector: 'app-dashboard',
@@ -34,7 +35,6 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
     RouterLink,
     FormsModule,
     CodeScannerModalComponent,
-    QrGeneratorModalComponent,
   ],
   template: `
     <div class="page-header">
@@ -66,10 +66,26 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
             Ajouter un Article
           </button>
         }
-        <!--<button class="btn btn-secondary" (click)="exportCsv()" [disabled]="downloading">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        {{ downloading ? 'Exportation...' : 'Exporter Inventaire CSV' }}
-        </button>-->
+        <button
+          class="btn btn-secondary"
+          (click)="exportInventoryStatePdf()"
+          [disabled]="exportingInventoryPdf"
+          title="Extraire l'état actuel complet de l'inventaire en PDF"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          {{ exportingInventoryPdf ? 'Extraction...' : 'Extraire État Inventaire' }}
+        </button>
         <a routerLink="/movements/entries" class="btn btn-secondary">
           <svg
             viewBox="0 0 24 24"
@@ -479,12 +495,12 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
           </svg>
         </div>
         <div class="kpi-content">
-          <span class="kpi-label">Péremptions Proches (< 30j)</span>
+          <span class="kpi-label">Péremptions (< 30j & Périmés)</span>
           <span class="kpi-value text-rose">{{
             filteredExpiringBatches.length
           }}</span>
           <span class="kpi-sub">
-            {{ stats?.expiredBatchesCount || 0 }} déjà périmé(s)
+            <strong class="text-danger">{{ filteredExpiredBatches.length }} déjà périmé(s)</strong> · <span class="text-clickable">▼ Cliquer pour consulter</span>
           </span>
         </div>
       </div>
@@ -791,10 +807,13 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
             <div>
               <div class="modal-title-with-badge">
                 <h2 class="modal-title">
-                  Lots Proches de Péremption (< 30 Jours)
+                  Lots Proches de Péremption & Lots Déjà Périmés
                 </h2>
+                <span class="badge badge-warning"
+                  >{{ filteredExpiringBatches.length }} &lt; 30j</span
+                >
                 <span class="badge badge-danger"
-                  >{{ filteredExpiringBatches.length }} lot(s)</span
+                  >{{ filteredExpiredBatches.length }} périmé(s)</span
                 >
               </div>
               <p class="modal-subtitle">
@@ -818,93 +837,212 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
             </div>
           </div>
 
+          <!-- Onglets : Péremptions proches (< 30j) vs Déjà Périmés -->
+          <div class="expiring-tabs">
+            <button
+              type="button"
+              class="expiring-tab-btn"
+              [class.active]="expiringModalTab === 'EXPIRING'"
+              (click)="expiringModalTab = 'EXPIRING'"
+            >
+              Péremptions Proches (&lt; 30j)
+              <span class="badge badge-warning">{{ filteredExpiringBatches.length }}</span>
+            </button>
+            <button
+              type="button"
+              class="expiring-tab-btn"
+              [class.active]="expiringModalTab === 'EXPIRED'"
+              (click)="expiringModalTab = 'EXPIRED'"
+            >
+              Déjà Périmés
+              <span class="badge badge-danger">{{ filteredExpiredBatches.length }}</span>
+            </button>
+          </div>
+
           <div class="modal-body-scroll">
-            @if (filteredExpiringBatches.length === 0) {
-              <div class="empty-state">
-                <svg
-                  viewBox="0 0 24 24"
-                  width="48"
-                  height="48"
-                  fill="none"
-                  stroke="#10b981"
-                  stroke-width="2"
-                >
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                  <polyline points="22 4 12 14.01 9 11.01" />
-                </svg>
-                <p class="font-bold">
-                  Aucun lot ne périme dans les 30 prochains jours pour cette
-                  famille.
-                </p>
-                <p class="text-xs text-muted">
-                  La rotation des stocks et la traçabilité des lots sont
-                  conformes.
-                </p>
-              </div>
-            } @else {
-              <div class="table-responsive">
-                <table class="table">
-                  <thead>
-                    <tr>
-                      <th>N° de Lot</th>
-                      <th>Article</th>
-                      <th>Famille</th>
-                      <th>Date Péremption</th>
-                      <th>Quantité Restante</th>
-                      <th>Statut</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (batch of filteredExpiringBatches; track batch.id) {
+            @if (expiringModalTab === 'EXPIRING') {
+              @if (filteredExpiringBatches.length === 0) {
+                <div class="empty-state">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="48"
+                    height="48"
+                    fill="none"
+                    stroke="#10b981"
+                    stroke-width="2"
+                  >
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                    <polyline points="22 4 12 14.01 9 11.01" />
+                  </svg>
+                  <p class="font-bold">
+                    Aucun lot ne périme dans les 30 prochains jours pour cette
+                    famille.
+                  </p>
+                  <p class="text-xs text-muted">
+                    La rotation des stocks et la traçabilité des lots sont
+                    conformes.
+                  </p>
+                </div>
+              } @else {
+                <div class="table-responsive">
+                  <table class="table">
+                    <thead>
                       <tr>
-                        <td>
-                          <span class="font-mono font-bold">{{
-                            batch.batchNumber
-                          }}</span>
-                        </td>
-                        <td>
-                          <div class="font-bold">
-                            {{ batch.productName || batch.articleName }}
-                          </div>
-                          <div class="text-xs text-muted">
-                            {{ batch.productCode || batch.articleCode }}
-                          </div>
-                        </td>
-                        <td>
-                          <span class="badge badge-info">{{
-                            batch.familyName ||
-                              getArticleFamily(
-                                batch.productId || batch.articleId
-                              ) ||
-                              'Général'
-                          }}</span>
-                        </td>
-                        <td>
-                          <span class="text-danger font-bold font-mono">{{
-                            batch.expiryDate
-                          }}</span>
-                          <div class="text-xs text-muted font-bold">
-                            dans {{ batch.daysUntilExpiry }} jours
-                          </div>
-                        </td>
-                        <td class="font-mono font-bold">
-                          {{ batch.currentQuantity }} unités
-                        </td>
-                        <td>
-                          <span class="badge badge-warning">PÉRIMANT</span>
-                        </td>
+                        <th>N° de Lot</th>
+                        <th>Article</th>
+                        <th>Famille</th>
+                        <th>Emplacement</th>
+                        <th>Date Péremption</th>
+                        <th>Quantité Restante</th>
+                        <th>Statut</th>
                       </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      @for (batch of filteredExpiringBatches; track batch.id) {
+                        <tr>
+                          <td>
+                            <span class="font-mono font-bold">{{
+                              batch.batchNumber
+                            }}</span>
+                          </td>
+                          <td>
+                            <div class="font-bold">
+                              {{ batch.productName || batch.articleName }}
+                            </div>
+                            <div class="text-xs text-muted">
+                              {{ batch.productCode || batch.articleCode }}
+                            </div>
+                          </td>
+                          <td>
+                            <span class="badge badge-info">{{
+                              batch.familyName ||
+                                getArticleFamily(
+                                  batch.productId || batch.articleId
+                                ) ||
+                                'Général'
+                            }}</span>
+                          </td>
+                          <td>
+                            <span class="badge badge-secondary">{{
+                              batch.storageLocation || 'Zone Principale'
+                            }}</span>
+                          </td>
+                          <td>
+                            <span class="text-danger font-bold font-mono">{{
+                              batch.expiryDate
+                            }}</span>
+                            <div class="text-xs text-muted font-bold">
+                              dans {{ batch.daysUntilExpiry }} jours
+                            </div>
+                          </td>
+                          <td class="font-mono font-bold">
+                            {{ batch.currentQuantity }} unités
+                          </td>
+                          <td>
+                            <span class="badge badge-warning">PÉRIMANT</span>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            } @else {
+              @if (filteredExpiredBatches.length === 0) {
+                <div class="empty-state">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="48"
+                    height="48"
+                    fill="none"
+                    stroke="#10b981"
+                    stroke-width="2"
+                  >
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                    <polyline points="22 4 12 14.01 9 11.01" />
+                  </svg>
+                  <p class="font-bold">
+                    Aucun lot déjà périmé en stock pour cette famille.
+                  </p>
+                </div>
+              } @else {
+                <div class="table-responsive">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>N° de Lot</th>
+                        <th>Article</th>
+                        <th>Famille</th>
+                        <th>Emplacement</th>
+                        <th>Date Péremption</th>
+                        <th>Quantité en Stock</th>
+                        <th>Statut</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (batch of filteredExpiredBatches; track batch.id) {
+                        <tr class="row-expired">
+                          <td>
+                            <span class="font-mono font-bold">{{
+                              batch.batchNumber
+                            }}</span>
+                          </td>
+                          <td>
+                            <div class="font-bold">
+                              {{ batch.productName || batch.articleName }}
+                            </div>
+                            <div class="text-xs text-muted">
+                              {{ batch.productCode || batch.articleCode }}
+                            </div>
+                          </td>
+                          <td>
+                            <span class="badge badge-info">{{
+                              batch.familyName ||
+                                getArticleFamily(
+                                  batch.productId || batch.articleId
+                                ) ||
+                                'Général'
+                            }}</span>
+                          </td>
+                          <td>
+                            <span class="badge badge-secondary">{{
+                              batch.storageLocation || 'Zone Principale'
+                            }}</span>
+                          </td>
+                          <td>
+                            <span class="text-danger font-bold font-mono">{{
+                              batch.expiryDate
+                            }}</span>
+                            <div class="text-xs text-danger font-bold">
+                              périmé depuis {{ batch.daysUntilExpiry < 0 ? -batch.daysUntilExpiry : batch.daysUntilExpiry }} jour(s)
+                            </div>
+                          </td>
+                          <td class="font-mono font-bold text-danger">
+                            {{ batch.currentQuantity }} unités
+                          </td>
+                          <td>
+                            <span class="badge badge-danger">PÉRIMÉ</span>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
             }
           </div>
 
           <div class="modal-footer">
+            <a
+              routerLink="/batches"
+              (click)="showExpiringModal = false"
+              class="btn btn-secondary"
+            >
+              Gérer dans Lots & Péremptions
+            </a>
             <button
               type="button"
-              class="btn btn-secondary"
+              class="btn btn-primary"
               (click)="showExpiringModal = false"
             >
               Fermer
@@ -948,14 +1086,6 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
                     (click)="showScannerForArticle = true"
                   >
                     Scanner
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    (click)="showQrGeneratorForArticle = true"
-                    title="Générer un QR Code et exporter en PDF"
-                  >
-                    Générer QR
                   </button>
                 </div>
               </div>
@@ -1171,24 +1301,6 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
         (closed)="showScannerForArticle = false"
       ></app-code-scanner-modal>
     }
-
-    <!-- QR Generator & PDF Export Modal for Article Creation -->
-    @if (showQrGeneratorForArticle) {
-      <app-qr-generator-modal
-        [code]="newArticleRequest.articleCode"
-        [title]="newArticleRequest.name || 'Nouvel Article'"
-        [subtitle]="
-          newArticleRequest.reference
-            ? 'Réf: ' + newArticleRequest.reference
-            : ''
-        "
-        entityType="Article"
-        prefix="ART"
-        [allowEditCode]="true"
-        (codeGenerated)="onArticleQrGenerated($event)"
-        (closed)="showQrGeneratorForArticle = false"
-      ></app-qr-generator-modal>
-    }
   `,
   styles: [
     `
@@ -1354,6 +1466,37 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
         display: flex;
         align-items: center;
         gap: 14px;
+      }
+      .expiring-tabs {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+      .expiring-tab-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #475569;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .expiring-tab-btn:hover {
+        background: #f1f5f9;
+      }
+      .expiring-tab-btn.active {
+        background: #0f172a;
+        color: #ffffff;
+        border-color: #0f172a;
+      }
+      .row-expired {
+        background-color: #fef2f2;
       }
       .modal-body-scroll {
         max-height: 65vh;
@@ -1805,6 +1948,10 @@ export class DashboardComponent implements OnInit {
   expiringBatches: Batch[] = [];
   filteredExpiringBatches: Batch[] = [];
 
+  expiredBatches: Batch[] = [];
+  filteredExpiredBatches: Batch[] = [];
+  expiringModalTab: 'EXPIRING' | 'EXPIRED' = 'EXPIRING';
+
   selectedFamilyFilter: string = 'ALL';
 
   // Backdrop Modals State
@@ -1814,7 +1961,6 @@ export class DashboardComponent implements OnInit {
   // Article Creation Modal
   showArticleModal = false;
   showScannerForArticle = false;
-  showQrGeneratorForArticle = false;
   savingArticle = false;
   articleModalFamilyId = '';
   articleModalSubFamilies: SubFamily[] = [];
@@ -1848,6 +1994,7 @@ export class DashboardComponent implements OnInit {
     public authService: AuthService,
     private toastService: ToastService,
     private confirmDialogService: ConfirmDialogService,
+    private qrPdfService: QrPdfService,
   ) {}
 
   ngOnInit(): void {
@@ -1884,6 +2031,15 @@ export class DashboardComponent implements OnInit {
       next: (res) => {
         if (res.success && res.data) {
           this.expiringBatches = res.data;
+          this.applyGlobalFamilyFilter();
+        }
+      },
+    });
+
+    this.batchService.getExpired().subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.expiredBatches = res.data;
           this.applyGlobalFamilyFilter();
         }
       },
@@ -1970,6 +2126,7 @@ export class DashboardComponent implements OnInit {
     if (this.selectedFamilyFilter === 'ALL') {
       this.filteredLowStockAlerts = [...this.lowStockAlerts];
       this.filteredExpiringBatches = [...this.expiringBatches];
+      this.filteredExpiredBatches = [...this.expiredBatches];
     } else {
       const selected = this.selectedFamilyFilter.trim().toLowerCase();
 
@@ -1981,6 +2138,18 @@ export class DashboardComponent implements OnInit {
 
       // Filter Expiring Batches
       this.filteredExpiringBatches = this.expiringBatches.filter((b) => {
+        const fam = (
+          b.familyName ||
+          this.getArticleFamily(b.productId || b.articleId) ||
+          ''
+        )
+          .trim()
+          .toLowerCase();
+        return fam === selected;
+      });
+
+      // Filter Already Expired Batches
+      this.filteredExpiredBatches = this.expiredBatches.filter((b) => {
         const fam = (
           b.familyName ||
           this.getArticleFamily(b.productId || b.articleId) ||
@@ -2313,6 +2482,46 @@ export class DashboardComponent implements OnInit {
     printWindow.document.close();
   }
 
+  exportingInventoryPdf = false;
+
+  exportInventoryStatePdf(): void {
+    this.exportingInventoryPdf = true;
+    forkJoin({
+      articlesRes: this.articleService.getAll(undefined, true),
+      batchesRes: this.batchService.getAll(),
+    }).subscribe({
+      next: ({ articlesRes, batchesRes }) => {
+        this.exportingInventoryPdf = false;
+        if (!articlesRes.success || !articlesRes.data) {
+          this.toastService.error("Impossible de récupérer l'état de l'inventaire.");
+          return;
+        }
+        let list = articlesRes.data;
+        if (this.selectedFamilyFilter && this.selectedFamilyFilter !== 'ALL') {
+          list = list.filter((a) => a.familyName === this.selectedFamilyFilter);
+        }
+        if (list.length === 0) {
+          this.toastService.warning('Aucun article actif à extraire pour ce filtre.');
+          return;
+        }
+        const batches = batchesRes.success && batchesRes.data ? batchesRes.data : [];
+        const user = this.authService.getUser();
+        const operator = user?.fullName || user?.username || 'Opérateur';
+        this.qrPdfService.exportInventoryStatePdf(
+          list,
+          batches,
+          operator,
+          this.selectedFamilyFilter,
+        );
+        this.toastService.success("État actuel de l'inventaire (avec lots) extrait en PDF !");
+      },
+      error: () => {
+        this.exportingInventoryPdf = false;
+        this.toastService.error("Erreur lors de l'extraction de l'inventaire.");
+      },
+    });
+  }
+
   exportCsv(): void {
     this.downloading = true;
     this.dashboardService.downloadCsv().subscribe({
@@ -2397,11 +2606,6 @@ export class DashboardComponent implements OnInit {
 
   onArticleCodeScanned(code: string): void {
     this.showScannerForArticle = false;
-    this.newArticleRequest.articleCode = code;
-  }
-
-  onArticleQrGenerated(code: string): void {
-    this.showQrGeneratorForArticle = false;
     this.newArticleRequest.articleCode = code;
   }
 

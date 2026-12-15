@@ -28,7 +28,7 @@ import { ApprovalRequestResponse, ApprovalStatus } from '../../core/models/appro
       </div>
     </div>
 
-    <!-- Overview Banner -->
+    <!-- Overview Banner 
     <div class="approval-info-banner">
       <div class="info-icon">
         <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
@@ -42,7 +42,7 @@ import { ApprovalRequestResponse, ApprovalStatus } from '../../core/models/appro
           Si aucun <strong>Admin</strong> ni <strong>Super Admin</strong> ne confirme ou ne refuse la demande dans son délai de validité (24h), la demande devient <strong>invalide et son contenu est automatiquement annulé (VOID)</strong> avec restitution intégrale du stock.
         </div>
       </div>
-    </div>
+    </div>-->
 
     <!-- Tabs Filter -->
     <div class="filter-tabs">

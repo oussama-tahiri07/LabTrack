@@ -20,6 +20,7 @@ public class BatchResponse {
     private String articleCode;
     private String articleName;
     private String familyName;
+    private String subFamilyName;
 
     // Backward compatibility aliases
     private UUID productId;

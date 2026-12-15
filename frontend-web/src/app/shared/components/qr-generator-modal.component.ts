@@ -63,6 +63,11 @@ import { ToastService } from '../../core/services/toast.service';
                 @if (title) {
                   <div class="sticker-title">{{ title }}</div>
                 }
+                @if (familyName || subFamilyName) {
+                  <div class="sticker-family">
+                    {{ familyName }}@if (familyName && subFamilyName) { / }{{ subFamilyName }}
+                  </div>
+                }
                 @if (subtitle) {
                   <div class="sticker-subtitle">{{ subtitle }}</div>
                 }
@@ -186,6 +191,12 @@ import { ToastService } from '../../core/services/toast.service';
         color: #334155;
         margin-top: 2px;
       }
+      .sticker-family {
+        font-size: 0.72rem;
+        font-weight: 500;
+        color: #0d9488;
+        margin-top: 2px;
+      }
       .sticker-subtitle {
         font-size: 0.72rem;
         color: #64748b;
@@ -226,6 +237,8 @@ import { ToastService } from '../../core/services/toast.service';
 export class QrGeneratorModalComponent implements OnInit {
   @Input() code: string = '';
   @Input() title: string = '';
+  @Input() familyName: string = '';
+  @Input() subFamilyName: string = '';
   @Input() subtitle: string = '';
   @Input() entityType: string = 'Article';
   @Input() prefix: string = 'ART';
@@ -281,6 +294,8 @@ export class QrGeneratorModalComponent implements OnInit {
       await this.qrPdfService.exportQrToPdf({
         code: val,
         title: this.title || val,
+        familyName: this.familyName,
+        subFamilyName: this.subFamilyName,
         subtitle: this.subtitle,
         entityType: this.entityType,
         layout: this.selectedLayout,

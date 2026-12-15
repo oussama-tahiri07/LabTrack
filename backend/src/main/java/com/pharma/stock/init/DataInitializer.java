@@ -52,8 +52,8 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         fixLegacyDatabaseConstraints();
         seedUsers();
-        seedData();
-        migrateSubFamiliesIfMissing();
+        //seedData();
+        //migrateSubFamiliesIfMissing();
     }
 
     private void fixLegacyDatabaseConstraints() {
@@ -235,117 +235,117 @@ public class DataInitializer implements CommandLineRunner {
             log.info("Initialized Super Admin: superadmin / SuperAdmin@123456");
         }
 
-        if (!userRepository.existsByUsername("admin")) {
-            User admin = User.builder()
-                    .username("admin")
-                    .email("admin@pharmastock.ma")
-                    .password(passwordEncoder.encode("Admin@123456"))
-                    .firstName("Responsable")
-                    .lastName("Admin")
-                    .role(Role.ROLE_ADMIN)
-                    .active(true)
-                    .build();
-            userRepository.save(admin);
-            log.info("Initialized default admin alias: admin / Admin@123456 (ROLE_ADMIN)");
-        }
+        // if (!userRepository.existsByUsername("admin")) {
+        //     User admin = User.builder()
+        //             .username("admin")
+        //             .email("admin@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Admin@123456"))
+        //             .firstName("Responsable")
+        //             .lastName("Admin")
+        //             .role(Role.ROLE_ADMIN)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(admin);
+        //     log.info("Initialized default admin alias: admin / Admin@123456 (ROLE_ADMIN)");
+        // }
 
-        // 2. 3 Admins (Managers / Pharmaciens Responsables)
-        if (!userRepository.existsByUsername("admin1")) {
-            User admin1 = User.builder()
-                    .username("admin1")
-                    .email("karim.admin@pharmastock.ma")
-                    .password(passwordEncoder.encode("Admin@123456"))
-                    .firstName("Dr. Karim")
-                    .lastName("El Amrani")
-                    .role(Role.ROLE_ADMIN)
-                    .active(true)
-                    .build();
-            userRepository.save(admin1);
-            log.info("Initialized Admin 1: admin1 / Admin@123456");
-        }
+        // // 2. 3 Admins (Managers / Pharmaciens Responsables)
+        // if (!userRepository.existsByUsername("admin1")) {
+        //     User admin1 = User.builder()
+        //             .username("admin1")
+        //             .email("karim.admin@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Admin@123456"))
+        //             .firstName("Dr. Karim")
+        //             .lastName("El Amrani")
+        //             .role(Role.ROLE_ADMIN)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(admin1);
+        //     log.info("Initialized Admin 1: admin1 / Admin@123456");
+        // }
 
-        if (!userRepository.existsByUsername("admin2")) {
-            User admin2 = User.builder()
-                    .username("admin2")
-                    .email("samira.admin@pharmastock.ma")
-                    .password(passwordEncoder.encode("Admin@123456"))
-                    .firstName("Dr. Samira")
-                    .lastName("Bennani")
-                    .role(Role.ROLE_ADMIN)
-                    .active(true)
-                    .build();
-            userRepository.save(admin2);
-            log.info("Initialized Admin 2: admin2 / Admin@123456");
-        }
+        // if (!userRepository.existsByUsername("admin2")) {
+        //     User admin2 = User.builder()
+        //             .username("admin2")
+        //             .email("samira.admin@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Admin@123456"))
+        //             .firstName("Dr. Samira")
+        //             .lastName("Bennani")
+        //             .role(Role.ROLE_ADMIN)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(admin2);
+        //     log.info("Initialized Admin 2: admin2 / Admin@123456");
+        // }
 
-        if (!userRepository.existsByUsername("admin3")) {
-            User admin3 = User.builder()
-                    .username("admin3")
-                    .email("youssef.admin@pharmastock.ma")
-                    .password(passwordEncoder.encode("Admin@123456"))
-                    .firstName("Dr. Youssef")
-                    .lastName("Alami")
-                    .role(Role.ROLE_ADMIN)
-                    .active(true)
-                    .build();
-            userRepository.save(admin3);
-            log.info("Initialized Admin 3: admin3 / Admin@123456");
-        }
+        // if (!userRepository.existsByUsername("admin3")) {
+        //     User admin3 = User.builder()
+        //             .username("admin3")
+        //             .email("youssef.admin@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Admin@123456"))
+        //             .firstName("Dr. Youssef")
+        //             .lastName("Alami")
+        //             .role(Role.ROLE_ADMIN)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(admin3);
+        //     log.info("Initialized Admin 3: admin3 / Admin@123456");
+        // }
 
-        if (!userRepository.existsByUsername("manager")) {
-            User manager = User.builder()
-                    .username("manager")
-                    .email("manager@pharmastock.ma")
-                    .password(passwordEncoder.encode("Manager@123456"))
-                    .firstName("Stock")
-                    .lastName("Manager")
-                    .role(Role.ROLE_ADMIN)
-                    .active(true)
-                    .build();
-            userRepository.save(manager);
-        }
+        // if (!userRepository.existsByUsername("manager")) {
+        //     User manager = User.builder()
+        //             .username("manager")
+        //             .email("manager@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Manager@123456"))
+        //             .firstName("Stock")
+        //             .lastName("Manager")
+        //             .role(Role.ROLE_ADMIN)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(manager);
+        // }
 
-        // 3. Employees ("Adjoint" / Adjoint technique / Opérateur)
-        if (!userRepository.existsByUsername("adjoint1")) {
-            User adjoint1 = User.builder()
-                    .username("adjoint1")
-                    .email("fatima.adjoint@pharmastock.ma")
-                    .password(passwordEncoder.encode("Adjoint@123456"))
-                    .firstName("Fatima")
-                    .lastName("Zahra")
-                    .role(Role.ROLE_ADJOINT)
-                    .active(true)
-                    .build();
-            userRepository.save(adjoint1);
-            log.info("Initialized Adjoint 1: adjoint1 / Adjoint@123456");
-        }
+        // // 3. Employees ("Adjoint" / Adjoint technique / Opérateur)
+        // if (!userRepository.existsByUsername("adjoint1")) {
+        //     User adjoint1 = User.builder()
+        //             .username("adjoint1")
+        //             .email("fatima.adjoint@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Adjoint@123456"))
+        //             .firstName("Fatima")
+        //             .lastName("Zahra")
+        //             .role(Role.ROLE_ADJOINT)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(adjoint1);
+        //     log.info("Initialized Adjoint 1: adjoint1 / Adjoint@123456");
+        // }
 
-        if (!userRepository.existsByUsername("adjoint2")) {
-            User adjoint2 = User.builder()
-                    .username("adjoint2")
-                    .email("hassan.adjoint@pharmastock.ma")
-                    .password(passwordEncoder.encode("Adjoint@123456"))
-                    .firstName("Hassan")
-                    .lastName("Tazi")
-                    .role(Role.ROLE_ADJOINT)
-                    .active(true)
-                    .build();
-            userRepository.save(adjoint2);
-            log.info("Initialized Adjoint 2: adjoint2 / Adjoint@123456");
-        }
+        // if (!userRepository.existsByUsername("adjoint2")) {
+        //     User adjoint2 = User.builder()
+        //             .username("adjoint2")
+        //             .email("hassan.adjoint@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Adjoint@123456"))
+        //             .firstName("Hassan")
+        //             .lastName("Tazi")
+        //             .role(Role.ROLE_ADJOINT)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(adjoint2);
+        //     log.info("Initialized Adjoint 2: adjoint2 / Adjoint@123456");
+        // }
 
-        if (!userRepository.existsByUsername("employee")) {
-            User employee = User.builder()
-                    .username("employee")
-                    .email("employee@pharmastock.ma")
-                    .password(passwordEncoder.encode("Employee@123456"))
-                    .firstName("Lab")
-                    .lastName("Technician")
-                    .role(Role.ROLE_ADJOINT)
-                    .active(true)
-                    .build();
-            userRepository.save(employee);
-        }
+        // if (!userRepository.existsByUsername("employee")) {
+        //     User employee = User.builder()
+        //             .username("employee")
+        //             .email("employee@pharmastock.ma")
+        //             .password(passwordEncoder.encode("Employee@123456"))
+        //             .firstName("Lab")
+        //             .lastName("Technician")
+        //             .role(Role.ROLE_ADJOINT)
+        //             .active(true)
+        //             .build();
+        //     userRepository.save(employee);
+        // }
     }
 
     private void seedData() {

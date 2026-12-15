@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Data
@@ -26,7 +27,7 @@ public class UserResponse {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-    private LocalDateTime lastActiveAt;
+    private OffsetDateTime lastActiveAt;
     private boolean online;
 
     private LocalTime workStartTime;

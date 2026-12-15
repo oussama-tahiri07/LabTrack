@@ -1,6 +1,7 @@
 import {
   Component,
   EventEmitter,
+  Input,
   OnDestroy,
   AfterViewInit,
   Output,
@@ -105,6 +106,13 @@ import {
             </label>
           </div>
 
+          @if (continuous && lastScannedCode) {
+            <div class="alert alert-success mt-2 w-full">
+              ✓ Scanné : <strong class="font-mono">{{ lastScannedCode }}</strong>
+              <span class="badge badge-success ml-2">Total session : {{ continuousScanCount }}</span>
+            </div>
+          }
+
           @if (cameraError) {
             <div class="alert alert-warning mt-2 w-full">
               {{ cameraError }}
@@ -146,7 +154,7 @@ import {
             </button>
           }
           <button type="button" class="btn btn-secondary" (click)="close()">
-            Annuler
+            {{ continuous ? 'Terminer le Scan' : 'Annuler' }}
           </button>
         </div>
       </div>
@@ -302,11 +310,30 @@ import {
         border-radius: 6px;
         font-size: 0.8125rem;
       }
+      .alert-success {
+        background-color: #dcfce7;
+        color: #166534;
+        border: 1px solid #86efac;
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 0.8125rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .font-mono {
+        font-family: monospace;
+      }
+      .ml-2 {
+        margin-left: 8px;
+      }
     `,
   ],
 })
 export class CodeScannerModalComponent implements AfterViewInit, OnDestroy {
   @ViewChild('videoEl') videoRef!: ElementRef<HTMLVideoElement>;
+  @Input() continuous: boolean = false;
   @Output() codeScanned = new EventEmitter<string>();
   @Output() closed = new EventEmitter<void>();
 
@@ -314,6 +341,9 @@ export class CodeScannerModalComponent implements AfterViewInit, OnDestroy {
   cameraError = '';
   loadingCamera = true;
   resolutionLabel = '';
+  lastScannedCode = '';
+  continuousScanCount = 0;
+  private lastScanTimestamp = 0;
 
   videoDevices: MediaDeviceInfo[] = [];
   selectedDeviceIndex = 0;
@@ -676,9 +706,7 @@ export class CodeScannerModalComponent implements AfterViewInit, OnDestroy {
   }
 
   onSuccessfulScan(decodedText: string): void {
-    if (!decodedText || this.hasScanned) return;
-    this.hasScanned = true;
-    this.playBeep();
+    if (!decodedText) return;
 
     let cleanCode = decodedText.trim();
     // Handle standard GS1 DataMatrix (starts with Application Identifier 01 for GTIN)
@@ -687,6 +715,29 @@ export class CodeScannerModalComponent implements AfterViewInit, OnDestroy {
       cleanCode = gtin.startsWith('0') ? gtin.substring(1) : gtin;
     }
 
+    if (this.continuous) {
+      const now = Date.now();
+      // Cooldown of 1500ms so holding a single box in front of the camera doesn't double-count
+      if (now - this.lastScanTimestamp < 1500) {
+        this.scheduleNextScan();
+        return;
+      }
+      this.lastScanTimestamp = now;
+      this.playBeep();
+
+      this.ngZone.run(() => {
+        this.lastScannedCode = cleanCode;
+        this.continuousScanCount++;
+        this.codeScanned.emit(cleanCode);
+      });
+      this.scheduleNextScan();
+      return;
+    }
+
+    if (this.hasScanned) return;
+    this.hasScanned = true;
+    this.playBeep();
+
     this.ngZone.run(() => {
       this.stopCamera();
       this.codeScanned.emit(cleanCode);
@@ -694,10 +745,18 @@ export class CodeScannerModalComponent implements AfterViewInit, OnDestroy {
   }
 
   confirmManualCode(): void {
-    if (this.manualCode.trim()) {
-      this.stopCamera();
-      this.codeScanned.emit(this.manualCode.trim());
+    const val = this.manualCode.trim();
+    if (!val) return;
+    if (this.continuous) {
+      this.playBeep();
+      this.lastScannedCode = val;
+      this.continuousScanCount++;
+      this.manualCode = '';
+      this.codeScanned.emit(val);
+      return;
     }
+    this.stopCamera();
+    this.codeScanned.emit(val);
   }
 
   close(): void {

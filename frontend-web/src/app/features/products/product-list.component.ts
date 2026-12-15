@@ -11,12 +11,11 @@ import { Article, ArticleRequest, UnitOfMeasure } from '../../core/models/articl
 import { Family } from '../../core/models/family.model';
 import { SubFamily } from '../../core/models/sub-family.model';
 import { CodeScannerModalComponent } from '../../shared/components/code-scanner-modal.component';
-import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-modal.component';
 
 @Component({
   selector: 'app-product-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, CodeScannerModalComponent, QrGeneratorModalComponent],
+  imports: [CommonModule, FormsModule, CodeScannerModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -127,12 +126,6 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
                   @if (authService.isManagerOrAdmin()) {
                     <td>
                       <div class="action-buttons">
-                        <button class="btn-icon btn-icon-edit" (click)="openQrForArticle(a)" title="Générer QR / Imprimer PDF" aria-label="QR Code">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
-                            <path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h3"/>
-                          </svg>
-                        </button>
                         <button class="btn-icon btn-icon-edit" (click)="openEditModal(a)" title="Modifier l'article" aria-label="Modifier">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>
@@ -145,6 +138,13 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
                               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
                               <line x1="10" y1="11" x2="10" y2="17"/>
                               <line x1="14" y1="11" x2="14" y2="17"/>
+                            </svg>
+                          </button>
+                        } @else if (authService.isAdmin() && !a.active) {
+                          <button class="btn-icon btn-icon-reactivate" (click)="reactivateArticle(a)" title="Réactiver l'article" aria-label="Réactiver">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                              <polyline points="23 4 23 10 17 10"/>
+                              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
                             </svg>
                           </button>
                         }
@@ -183,9 +183,6 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
                   />
                   <button type="button" class="btn btn-secondary" (click)="showScannerForForm = true">
                     Scanner
-                  </button>
-                  <button type="button" class="btn btn-secondary" (click)="openQrForForm()" title="Générer un QR Code et exporter en PDF">
-                    Générer QR
                   </button>
                 </div>
               </div>
@@ -314,19 +311,6 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
         (closed)="showScannerForForm = false"
       ></app-code-scanner-modal>
     }
-
-    @if (showQrModal) {
-      <app-qr-generator-modal
-        [code]="qrModalCode"
-        [title]="qrModalTitle"
-        [subtitle]="qrModalSubtitle"
-        entityType="Article"
-        prefix="ART"
-        [allowEditCode]="qrModalAllowEdit"
-        (codeGenerated)="onFormQrGenerated($event)"
-        (closed)="showQrModal = false"
-      ></app-qr-generator-modal>
-    }
   `,
   styles: [`
     .header-actions {
@@ -359,6 +343,14 @@ import { QrGeneratorModalComponent } from '../../shared/components/qr-generator-
     .action-buttons {
       display: flex;
       gap: 6px;
+    }
+    .btn-icon-reactivate {
+      color: #15803d;
+      background: #dcfce7;
+      border: 1px solid #86efac;
+    }
+    .btn-icon-reactivate:hover {
+      background: #bbf7d0;
     }
     .input-with-scan {
       display: flex;
@@ -547,33 +539,6 @@ export class ProductListComponent implements OnInit {
     this.currentRequest.articleCode = scannedCode;
   }
 
-  openQrForForm(): void {
-    this.qrModalCode = this.currentRequest.articleCode || '';
-    this.qrModalTitle = this.currentRequest.name || 'Nouvel Article';
-    this.qrModalSubtitle = this.currentRequest.reference ? `Réf: ${this.currentRequest.reference}` : '';
-    this.qrModalAllowEdit = true;
-    this.showQrModal = true;
-  }
-
-  openQrForArticle(a: Article): void {
-    this.qrModalCode = a.articleCode || a.code || '';
-    this.qrModalTitle = a.name;
-    this.qrModalSubtitle = a.reference ? `Réf: ${a.reference}` : (a.subFamilyName || '');
-    this.qrModalAllowEdit = false;
-    this.showQrModal = true;
-  }
-
-  onFormQrGenerated(code: string): void {
-    this.currentRequest.articleCode = code;
-    this.showQrModal = false;
-  }
-
-  showQrModal = false;
-  qrModalCode = '';
-  qrModalTitle = '';
-  qrModalSubtitle = '';
-  qrModalAllowEdit = true;
-
   onModalFamilyChange(): void {
     if (this.modalFamilyId) {
       this.modalSubFamilies = this.allSubFamilies.filter(
@@ -702,6 +667,49 @@ export class ProductListComponent implements OnInit {
           },
           error: (err) => {
             this.toastService.error(err.error?.message || 'Erreur lors de la désactivation de l\'article.');
+          }
+        });
+      }
+    });
+  }
+
+  reactivateArticle(a: Article): void {
+    this.confirmDialogService.confirm({
+      title: "Réactiver l'Article",
+      message: "Voulez-vous réactiver cet article dans le catalogue pharmaceutique ?",
+      itemDetails: {
+        name: a.name,
+        code: `Code: ${a.articleCode || a.code || 'N/A'}`,
+        subtitle: `Famille: ${a.familyName || 'N/A'}`
+      },
+      consequence: "Cet article redeviendra disponible dans les formulaires de réceptions, sorties de stock et commandes.",
+      type: 'info',
+      confirmText: "Réactiver l'article",
+      cancelText: 'Annuler'
+    }).then((confirmed) => {
+      if (confirmed) {
+        const payload: ArticleRequest = {
+          articleCode: a.articleCode || a.code || '',
+          name: a.name,
+          reference: a.reference,
+          familyId: a.familyId,
+          subFamilyId: a.subFamilyId,
+          unitOfMeasure: a.unitOfMeasure,
+          unitPrice: a.unitPrice,
+          minStock: a.minStock,
+          maxStock: a.maxStock,
+          description: a.description,
+          active: true,
+          perishable: a.perishable ?? true,
+          defaultPickingStrategy: a.defaultPickingStrategy || 'FEFO'
+        };
+        this.articleService.update(a.id, payload).subscribe({
+          next: () => {
+            this.toastService.success(`L'article "${a.name}" a été réactivé.`);
+            this.loadArticles();
+          },
+          error: (err) => {
+            this.toastService.error(err.error?.message || 'Erreur lors de la réactivation de l\'article.');
           }
         });
       }

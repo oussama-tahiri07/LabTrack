@@ -38,6 +38,7 @@ public class AuthService {
         User user = userRepository.findById(userDetails.getId())
                 .orElseThrow(() -> new ApiException("User record not found"));
 
+        user.setLoggedOut(false);
         user.setLastActiveAt(java.time.LocalDateTime.now());
         userRepository.save(user);
 

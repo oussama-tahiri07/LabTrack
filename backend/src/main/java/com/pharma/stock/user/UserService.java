@@ -224,6 +224,7 @@ public class UserService {
     @Transactional
     public void recordHeartbeat(String username) {
         userRepository.findByUsernameOrEmail(username, username).ifPresent(user -> {
+            user.setLoggedOut(false);
             user.setLastActiveAt(java.time.LocalDateTime.now());
             userRepository.save(user);
         });
@@ -232,7 +233,8 @@ public class UserService {
     @Transactional
     public void recordLogout(String username) {
         userRepository.findByUsernameOrEmail(username, username).ifPresent(user -> {
-            user.setLastActiveAt(java.time.LocalDateTime.now().minusMinutes(15));
+            user.setLoggedOut(true);
+            user.setLastActiveAt(java.time.LocalDateTime.now());
             userRepository.save(user);
         });
     }
@@ -269,7 +271,9 @@ public class UserService {
                 .active(user.isActive())
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())
-                .lastActiveAt(user.getLastActiveAt())
+                .lastActiveAt(user.getLastActiveAt() != null
+                        ? user.getLastActiveAt().atZone(java.time.ZoneId.systemDefault()).toOffsetDateTime()
+                        : null)
                 .online(user.isOnline())
                 .workStartTime(user.getWorkStartTime())
                 .workEndTime(user.getWorkEndTime())

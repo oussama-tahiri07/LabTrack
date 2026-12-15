@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MovementService } from '../../../core/services/movement.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { MovementHistoryItem, MovementType } from '../../../core/models/movement.model';
 
 @Component({
@@ -11,8 +12,17 @@ import { MovementHistoryItem, MovementType } from '../../../core/models/movement
   template: `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Historique des Flux de Stock</h1>
-        <p class="page-subtitle">Journal chronologique complet de l'ensemble des entrées et sorties de stock</p>
+        <h1 class="page-title">
+          Historique des Flux de Stock
+          @if (authService.isAdjoint()) {
+            <span class="badge badge-info" style="font-size: 0.75rem; vertical-align: middle; margin-left: 8px;">Mon Historique</span>
+          }
+        </h1>
+        <p class="page-subtitle">
+          {{ authService.isAdjoint()
+            ? 'Journal chronologique de vos entrées et sorties de stock enregistrées'
+            : "Journal chronologique complet de l'ensemble des entrées et sorties de stock" }}
+        </p>
       </div>
       <div class="filter-controls">
         <select class="form-control filter-select" [(ngModel)]="typeFilter" (change)="applyFilters()">
@@ -98,7 +108,10 @@ export class MovementHistoryComponent implements OnInit {
   typeFilter: 'ALL' | MovementType = 'ALL';
   loading = false;
 
-  constructor(private movementService: MovementService) {}
+  constructor(
+    private movementService: MovementService,
+    public authService: AuthService
+  ) {}
 
   ngOnInit(): void {
     this.loadHistory();

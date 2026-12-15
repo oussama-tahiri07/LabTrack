@@ -41,8 +41,8 @@ public class InventoryController {
     }
 
     @PostMapping("/reconcile")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    @Operation(summary = "Reconcile physical inventory count for a specific batch (Admin/Manager)")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Reconcile physical inventory count for a specific batch (Super Admin/Admin/Manager)")
     public ResponseEntity<ApiResponse<BatchResponse>> reconcileStock(
             @Valid @RequestBody StockReconciliationRequest request) {
         BatchResponse response = inventoryService.reconcilePhysicalStock(request);

@@ -29,7 +29,6 @@ export interface StagedEntryItem {
   batchNumber: string;
   quantity: number;
   unitPrice: number;
-  manufacturingDate?: string;
   expiryDate: string;
   warehouseRowId: string;
   warehouseName: string;
@@ -175,13 +174,30 @@ export interface StagedEntryItem {
 
               <div class="form-group">
                 <label class="form-label">N° de Lot *</label>
-                <input
-                  type="text"
-                  class="form-control"
-                  [(ngModel)]="item.batchNumber"
-                  name="batchNumber"
-                  placeholder="ex: LOT-2026-X1"
-                />
+                <div class="input-with-scan">
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="item.batchNumber"
+                    name="batchNumber"
+                    placeholder="ex: LOT-2026-X1"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="showScannerForBatch = true"
+                  >
+                    Scanner
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="openQrForBatch()"
+                    title="Générer un QR Code pour ce N° de Lot et exporter en PDF"
+                  >
+                    Générer QR
+                  </button>
+                </div>
               </div>
 
               <div class="form-group">
@@ -197,17 +213,7 @@ export interface StagedEntryItem {
               </div>
             </div>
 
-            <div class="grid-3">
-              <div class="form-group">
-                <label class="form-label">Date de Fabrication</label>
-                <input
-                  type="date"
-                  class="form-control"
-                  [(ngModel)]="item.manufacturingDate"
-                  name="manufacturingDate"
-                />
-              </div>
-
+            <div class="grid-2">
               <div class="form-group">
                 <label class="form-label">Date de Péremption *</label>
                 <input
@@ -316,7 +322,6 @@ export interface StagedEntryItem {
                       <th style="width: 40px">#</th>
                       <th>Article</th>
                       <th>N° Lot</th>
-                      <th>Date Fab.</th>
                       <th>Date Pér.</th>
                       <th>Emplacement</th>
                       <th class="text-right">Quantité</th>
@@ -336,7 +341,6 @@ export interface StagedEntryItem {
                         <td>
                           <span class="font-mono font-bold">{{ si.batchNumber }}</span>
                         </td>
-                        <td>{{ si.manufacturingDate ? (si.manufacturingDate | date: 'dd/MM/yyyy') : '—' }}</td>
                         <td>
                           <span class="text-sm font-bold">{{ si.expiryDate | date: 'dd/MM/yyyy' }}</span>
                         </td>
@@ -372,7 +376,7 @@ export interface StagedEntryItem {
                   </tbody>
                   <tfoot>
                     <tr class="staged-summary-row">
-                      <td colspan="6" class="text-right font-bold">
+                      <td colspan="5" class="text-right font-bold">
                         Totaux du Bon de Livraison :
                       </td>
                       <td class="text-right font-bold text-lg text-success">
@@ -572,14 +576,6 @@ export interface StagedEntryItem {
                     (click)="showScannerForArticleModal = true"
                   >
                     Scanner
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    (click)="showQrForArticleModal = true"
-                    title="Générer un QR Code et exporter en PDF"
-                  >
-                    Générer QR
                   </button>
                 </div>
               </div>
@@ -837,16 +833,25 @@ export interface StagedEntryItem {
       ></app-code-scanner-modal>
     }
 
-    @if (showQrForArticleModal) {
+    @if (showScannerForBatch) {
+      <app-code-scanner-modal
+        (codeScanned)="onBatchScanned($event)"
+        (closed)="showScannerForBatch = false"
+      ></app-code-scanner-modal>
+    }
+
+    @if (showQrForBatch) {
       <app-qr-generator-modal
-        [code]="newArticle.articleCode"
-        [title]="newArticle.name || 'Nouvel Article'"
-        [subtitle]="newArticle.reference ? 'Réf: ' + newArticle.reference : ''"
-        entityType="Article"
-        prefix="ART"
+        [code]="item.batchNumber"
+        [title]="qrBatchTitle"
+        [familyName]="qrBatchFamilyName"
+        [subFamilyName]="qrBatchSubFamilyName"
+        [subtitle]="item.expiryDate ? 'Pér: ' + item.expiryDate : ''"
+        entityType="Lot"
+        prefix="LOT"
         [allowEditCode]="true"
-        (codeGenerated)="onArticleModalQrGenerated($event)"
-        (closed)="showQrForArticleModal = false"
+        (codeGenerated)="onBatchQrGenerated($event)"
+        (closed)="showQrForBatch = false"
       ></app-qr-generator-modal>
     }
 
@@ -1089,7 +1094,6 @@ export class StockEntryFormComponent implements OnInit {
     batchNumber: '',
     quantity: 10,
     unitPrice: 0,
-    manufacturingDate: '',
     expiryDate: '',
     warehouseRowId: '',
   };
@@ -1162,11 +1166,10 @@ export class StockEntryFormComponent implements OnInit {
     this.loadWarehouses();
     this.loadEntries();
 
-    // Default dates
+    // Default expiry date
     const today = new Date();
     const expiry = new Date();
     expiry.setFullYear(today.getFullYear() + 2);
-    this.item.manufacturingDate = today.toISOString().slice(0, 10);
     this.item.expiryDate = expiry.toISOString().slice(0, 10);
   }
 
@@ -1294,7 +1297,6 @@ export class StockEntryFormComponent implements OnInit {
       batchNumber: this.item.batchNumber.trim().toUpperCase(),
       quantity: Number(this.item.quantity),
       unitPrice: Number(this.item.unitPrice) || 0,
-      manufacturingDate: this.item.manufacturingDate || undefined,
       expiryDate: this.item.expiryDate,
       warehouseRowId: this.item.warehouseRowId,
       warehouseName: warehouse ? warehouse.name : 'Entrepôt',
@@ -1445,7 +1447,11 @@ export class StockEntryFormComponent implements OnInit {
   }
 
   showScannerForSupplierModal = false;
-  showQrForArticleModal = false;
+  showScannerForBatch = false;
+  showQrForBatch = false;
+  qrBatchTitle = 'Nouveau Lot';
+  qrBatchFamilyName = '';
+  qrBatchSubFamilyName = '';
   showQrForSupplierModal = false;
 
   onSupplierModalScanned(code: string): void {
@@ -1455,9 +1461,23 @@ export class StockEntryFormComponent implements OnInit {
     this.toastService.info(`Code fournisseur scanné : ${code}`);
   }
 
-  onArticleModalQrGenerated(code: string): void {
-    this.showQrForArticleModal = false;
-    this.newArticle.articleCode = code;
+  onBatchScanned(code: string): void {
+    this.showScannerForBatch = false;
+    this.item.batchNumber = code.trim().toUpperCase();
+    this.toastService.info(`N° de Lot scanné : ${this.item.batchNumber}`);
+  }
+
+  openQrForBatch(): void {
+    const art = this.articles.find((a) => a.id === this.item.articleId);
+    this.qrBatchTitle = art ? art.name : 'Lot Réceptionné';
+    this.qrBatchFamilyName = art?.familyName || '';
+    this.qrBatchSubFamilyName = art?.subFamilyName || '';
+    this.showQrForBatch = true;
+  }
+
+  onBatchQrGenerated(code: string): void {
+    this.showQrForBatch = false;
+    this.item.batchNumber = code.trim().toUpperCase();
   }
 
   onSupplierModalQrGenerated(code: string): void {
@@ -1540,7 +1560,6 @@ export class StockEntryFormComponent implements OnInit {
       quantity: si.quantity,
       unitPrice: si.unitPrice,
       warehouseRowId: si.warehouseRowId,
-      manufacturingDate: si.manufacturingDate || undefined,
       expiryDate: si.expiryDate,
     }));
 

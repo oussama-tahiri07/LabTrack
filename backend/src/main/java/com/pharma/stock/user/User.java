@@ -54,6 +54,10 @@ public class User extends BaseEntity {
     @Column(name = "last_active_at")
     private LocalDateTime lastActiveAt;
 
+    @Column(name = "logged_out")
+    @Builder.Default
+    private Boolean loggedOut = Boolean.FALSE;
+
     @Column(name = "work_start_time")
     @Builder.Default
     private LocalTime workStartTime = LocalTime.of(8, 0);
@@ -75,7 +79,7 @@ public class User extends BaseEntity {
     }
 
     public boolean isOnline() {
-        if (lastActiveAt == null) return false;
+        if (Boolean.TRUE.equals(loggedOut) || lastActiveAt == null) return false;
         long diffSeconds = Math.abs(ChronoUnit.SECONDS.between(lastActiveAt, LocalDateTime.now()));
         // Actif si moins de 5 minutes (300s) ou si décalage horaire d'1h entre JVM et DB (3600s ± 300s)
         return diffSeconds <= 300 || Math.abs(diffSeconds - 3600) <= 300;
