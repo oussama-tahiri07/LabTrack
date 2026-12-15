@@ -34,7 +34,7 @@ import { AuthService } from '../../../core/services/auth.service';
               class="form-control"
               [(ngModel)]="username"
               name="username"
-              placeholder="Ex: superadmin, admin1 ou adjoint1"
+              placeholder="Your username"
               required
             />
           </div>
@@ -56,24 +56,6 @@ import { AuthService } from '../../../core/services/auth.service';
             {{ loading ? 'Authentification...' : 'Se connecter' }}
           </button>
         </form>
-
-        <div class="demo-accounts">
-          <div class="demo-title">Connexion Rapide Démo</div>
-          <div class="demo-buttons">
-            <button type="button" class="btn btn-secondary btn-sm" (click)="fillDemo('superadmin', 'SuperAdmin@123456')">
-              Super Admin
-            </button>
-            <!--<button type="button" class="btn btn-secondary btn-sm" (click)="fillDemo('admin1', 'Admin@123456')">
-              Admin (1/3)
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" (click)="fillDemo('adjoint1', 'Adjoint@123456')">
-              Adjoint
-            </button>-->
-          </div>
-          <!--<div class="demo-hint">
-            Admins: <code>admin1</code>, <code>admin2</code>, <code>admin3</code> &bull; Adjoints: <code>adjoint1</code>, <code>adjoint2</code>
-          </div>-->
-        </div>
       </div>
     </div>
   `,
@@ -174,8 +156,8 @@ import { AuthService } from '../../../core/services/auth.service';
   `]
 })
 export class LoginComponent {
-  username = 'superadmin';
-  password = 'SuperAdmin@123456';
+  username = '';
+  password = '';
   loading = false;
   errorMessage = '';
 
