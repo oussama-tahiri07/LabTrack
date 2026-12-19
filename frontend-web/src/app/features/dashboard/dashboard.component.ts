@@ -287,6 +287,27 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
                   Ajouter un Article
                 </button>
               }
+              <button
+                type="button"
+                class="btn btn-secondary btn-xs"
+                (click)="exportSubFamilyInventoryPdf(selectedSubFamily)"
+                [disabled]="exportingSubFamilyPdf || selectedSubFamilyArticles.length === 0"
+                title="Extraire l'état actuel de l'inventaire pour cette sous-famille en PDF"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                {{ exportingSubFamilyPdf ? 'Extraction...' : 'Extraire État PDF' }}
+              </button>
               <span class="badge badge-info"
                 >{{ selectedSubFamilyArticles.length }} article(s)
                 trouvé(s)</span
@@ -1069,7 +1090,7 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
             <div class="grid-2">
               <div class="form-group">
                 <label class="form-label"
-                  >Code Article (Code-barres / QR / DataMatrix) *</label
+                  >Code Article (Code-barres / QR) *</label
                 >
                 <div class="input-with-scan">
                   <input
@@ -1286,7 +1307,11 @@ import { CodeScannerModalComponent } from '../../shared/components/code-scanner-
                   !newArticleRequest.name
                 "
               >
-                {{ savingArticle ? 'Enregistrement...' : 'Enregistrer l'Article' }}
+                @if (savingArticle) {
+                  Enregistrement...
+                } @else {
+                  Enregistrer l'Article
+                }
               </button>
             </div>
           </form>
@@ -2483,6 +2508,45 @@ export class DashboardComponent implements OnInit {
   }
 
   exportingInventoryPdf = false;
+  exportingSubFamilyPdf = false;
+
+  exportSubFamilyInventoryPdf(sf: SubFamily): void {
+    this.exportingSubFamilyPdf = true;
+    forkJoin({
+      articlesRes: this.articleService.getAll(undefined, sf.id, true),
+      batchesRes: this.batchService.getAll(),
+    }).subscribe({
+      next: ({ articlesRes, batchesRes }) => {
+        this.exportingSubFamilyPdf = false;
+        const activeList = articlesRes.success && articlesRes.data ? articlesRes.data : [];
+        if (activeList.length === 0) {
+          this.toastService.warning(
+            `Aucun article actif à extraire pour la sous-famille « ${sf.name} ».`,
+          );
+          return;
+        }
+        const batches = batchesRes.success && batchesRes.data ? batchesRes.data : [];
+        const user = this.authService.getUser();
+        const operator = user?.fullName || user?.username || 'Opérateur';
+        const filterLabel = sf.familyName ? `${sf.familyName} / ${sf.name}` : sf.name;
+        this.qrPdfService.exportInventoryStatePdf(
+          activeList,
+          batches,
+          operator,
+          filterLabel,
+        );
+        this.toastService.success(
+          `État de l'inventaire pour « ${sf.name} » extrait en PDF !`,
+        );
+      },
+      error: () => {
+        this.exportingSubFamilyPdf = false;
+        this.toastService.error(
+          "Erreur lors de l'extraction de l'inventaire de la sous-famille.",
+        );
+      },
+    });
+  }
 
   exportInventoryStatePdf(): void {
     this.exportingInventoryPdf = true;
