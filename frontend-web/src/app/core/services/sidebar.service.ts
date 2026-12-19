@@ -5,17 +5,30 @@ import { Injectable, signal } from '@angular/core';
 })
 export class SidebarService {
   readonly isOpen = signal<boolean>(false);
+  readonly isCollapsed = signal<boolean>(false);
 
   toggle(): void {
-    this.isOpen.update((v) => !v);
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
+      this.isOpen.update((v) => !v);
+    } else {
+      this.isCollapsed.update((v) => !v);
+    }
   }
 
   open(): void {
-    this.isOpen.set(true);
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
+      this.isOpen.set(true);
+    } else {
+      this.isCollapsed.set(false);
+    }
   }
 
   close(): void {
-    this.isOpen.set(false);
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
+      this.isOpen.set(false);
+    } else {
+      this.isCollapsed.set(true);
+    }
   }
 }
 

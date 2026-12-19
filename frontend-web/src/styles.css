@@ -87,6 +87,14 @@ app-sidebar {
   height: 100%;
   flex-shrink: 0;
   background-color: var(--sidebar-bg);
+  transition: width 0.22s ease;
+}
+
+@media (min-width: 1025px) {
+  .app-container.sidebar-collapsed app-sidebar {
+    width: 0;
+    overflow: hidden;
+  }
 }
 
 @media (max-width: 1024px) {

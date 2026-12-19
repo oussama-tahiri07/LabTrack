@@ -24,8 +24,8 @@ import { SidebarService } from '../../core/services/sidebar.service';
             <img src="logo.png" alt="Logo" width="40" height="40">
           </div>
           <div>
-            <div class="brand-name">LabTrack</div>
-            <div class="brand-sub">ERP Laboratoire</div>
+            <div class="brand-name">Lab-Inv</div>
+            <div class="brand-sub">QOVIA</div>
           </div>
         </div>
 
@@ -150,7 +150,9 @@ import { SidebarService } from '../../core/services/sidebar.service';
       gap: 12px;
     }
     .mobile-close-btn {
-      display: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       background: none;
       border: none;
       color: #94a3b8;

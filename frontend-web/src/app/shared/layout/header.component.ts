@@ -16,8 +16,8 @@ import { ChangePasswordRequest, UpdateProfileRequest } from '../../core/models/a
   template: `
     <header class="header">
       <div class="header-left">
-        <!-- Hamburger Button for Mobile / Tablet -->
-        <button class="hamburger-btn" (click)="sidebarService.toggle()" aria-label="Ouvrir le menu">
+        <!-- Menu Toggle Button (Desktop & Mobile) -->
+        <button class="hamburger-btn" (click)="sidebarService.toggle()" title="Afficher / Masquer le menu" aria-label="Afficher ou masquer le menu">
           <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.2" fill="none">
             <line x1="3" y1="12" x2="21" y2="12"></line>
             <line x1="3" y1="6" x2="21" y2="6"></line>
@@ -258,7 +258,7 @@ import { ChangePasswordRequest, UpdateProfileRequest } from '../../core/models/a
       gap: 12px;
     }
     .hamburger-btn {
-      display: none;
+      display: flex;
       align-items: center;
       justify-content: center;
       width: 40px;
